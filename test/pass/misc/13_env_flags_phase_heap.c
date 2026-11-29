@@ -1,5 +1,5 @@
 // clang-format off
-// RUN: %c-to-llvm %s | TYPEART_OPTIONS_HEAP="stack;no-stats;no-stack-lifetime" %apply-typeart 2>&1 | %filecheck %s
+// RUN: %c-to-llvm %s | env TYPEART_OPTIONS_HEAP="stack;no-stats;no-stack-lifetime" %apply-typeart 2>&1 | %filecheck %s
 
 // CHECK: Emitting TypeART configuration content
 // CHECK-NEXT: ---
