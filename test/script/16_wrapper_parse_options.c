@@ -1,6 +1,6 @@
 // clang-format off
 // RUN: %wrapper-cc -S -emit-llvm -O1 --typeart-stack=false --typeart-global=true --typeart-stack-lifetime %s -o - 2>&1 | %filecheck %s --check-prefix=ON
-// RUN: TYPEART_WRAPPER=OFF %wrapper-cc -S -emit-llvm -O1 --typeart-stack=false --typeart-global=true --typeart-stack-lifetime %s -o - 2>&1 | %filecheck %s --check-prefix=OFF
+// RUN: env TYPEART_WRAPPER=OFF %wrapper-cc -S -emit-llvm -O1 --typeart-stack=false --typeart-global=true --typeart-stack-lifetime %s -o - 2>&1 | %filecheck %s --check-prefix=OFF
 // clang-format on
 
 // REQUIRES: !legacywrapper

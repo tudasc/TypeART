@@ -75,6 +75,7 @@ jobs:
           - { os: ubuntu-24.04, llvm-version: 20, typeart-typegen-legacy: 0 }
           - { os: ubuntu-24.04, llvm-version: 21, typeart-typegen-legacy: 0 }
           - { os: ubuntu-24.04, llvm-version: 22, typeart-typegen-legacy: 0 }
+          - { os: ubuntu-24.04, llvm-version: 23, typeart-typegen-legacy: 0 }
         include:
           - preset:
               name: ci-thread-safe

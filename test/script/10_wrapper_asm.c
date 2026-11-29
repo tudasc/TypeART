@@ -4,7 +4,7 @@
 // RUN: %wrapper-cc -fPIC -S -O1 %s -o %s.s
 // RUN: cat %s.s 2>&1 | %filecheck %s
 
-// RUN: TYPEART_WRAPPER=OFF %wrapper-cc -S -O1 %s -o %s-van.s
+// RUN: env TYPEART_WRAPPER=OFF %wrapper-cc -S -O1 %s -o %s-van.s
 // RUN: cat %s-van.s 2>&1 | %filecheck %s --check-prefixes vanilla-CHECK
 
 #include <stdlib.h>

@@ -6,7 +6,7 @@
 # RUN: chmod +x %s
 # RUN: %s %wrapper-cxx | %filecheck %s --check-prefix=wcxx
 # RUN: %s %wrapper-cc | %filecheck %s --check-prefix=wcc
-# RUN: TYPEART_WRAPPER=OFF %s %wrapper-cc | %filecheck %s --check-prefix=wrapper-off
+# RUN: env TYPEART_WRAPPER=OFF %s %wrapper-cc | %filecheck %s --check-prefix=wrapper-off
 
 # RUN: %s %wrapper-cxx | %filecheck %s
 # RUN: %s %wrapper-cc | %filecheck %s

@@ -1,6 +1,3 @@
-// RUN: exit 0
-// PASS: *
-
 struct X {
   int a;
 };

@@ -1,4 +1,4 @@
-// RUN: TYPEART_GPU=true %wrapper-cc -x hip --offload-arch=%hip_arch %hip_link %s -o %s.exe
+// RUN: env TYPEART_GPU=true %wrapper-cc -x hip --offload-arch=%hip_arch %hip_link %s -o %s.exe
 // RUN: %s.exe 2>&1 | %filecheck %s
 
 // REQUIRES: hip_runtime && !llvm-14 && softcounter

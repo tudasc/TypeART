@@ -21,7 +21,7 @@ jobs:
         platform:
           - { os: ubuntu-22.04, llvm-version: 14 }
           - { os: ubuntu-24.04, llvm-version: 18 }
-          - { os: ubuntu-24.04, llvm-version: 22 }
+          - { os: ubuntu-24.04, llvm-version: 23 }
 
     runs-on: ${{ matrix.platform.os }}
 
@@ -114,7 +114,7 @@ jobs:
         platform:
           - { os: ubuntu-22.04, llvm-version: 14 }
           - { os: ubuntu-24.04, llvm-version: 18 }
-          - { os: ubuntu-24.04, llvm-version: 22 }
+          - { os: ubuntu-24.04, llvm-version: 23 }
 
     runs-on: ${{ matrix.platform.os }}
 
@@ -195,7 +195,7 @@ jobs:
         platform:
           - { os: ubuntu-22.04, llvm-version: 14 }
           - { os: ubuntu-24.04, llvm-version: 18 }
-          - { os: ubuntu-24.04, llvm-version: 22 }
+          - { os: ubuntu-24.04, llvm-version: 23 }
 
     runs-on: ${{ matrix.platform.os }}
 

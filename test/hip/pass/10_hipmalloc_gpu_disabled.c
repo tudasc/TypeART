@@ -1,5 +1,5 @@
 // RUN: %hip-cpp-to-llvm %s | %apply-typeart --typeart-gpu=false -S 2>&1 | %filecheck %s
-// RUN: %hip-cpp-to-llvm %s | TYPEART_GPU=0 %apply-typeart -S 2>&1 | %filecheck %s
+// RUN: %hip-cpp-to-llvm %s | env TYPEART_GPU=0 %apply-typeart -S 2>&1 | %filecheck %s
 
 // REQUIRES: hip && !llvm-14
 
