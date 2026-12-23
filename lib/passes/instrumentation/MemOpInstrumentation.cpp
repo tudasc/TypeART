@@ -107,7 +107,13 @@ InstrCount MemOpInstrumentation::instrumentHeap(const HeapArgList& heap) {
     // auto parent_f = malloc.call->getFunction();
     // const bool omp = util::omp::isOmpContext(parent_f);
 
-    const auto calculate_element_count = [&](const auto bytes) {
+    const auto calculate_element_count = [&](const auto bytes) -> Value* {
+      if (zero_size_type) {
+        // Unknown (forward-declared) or empty type: avoid div-by-zero and never fabricate count > 1,
+        // while keeping count == 0 for zero-byte allocations so the runtime flags them.
+        return IRB.CreateZExt(IRB.CreateICmpNE(bytes, ConstantInt::get(bytes->getType(), 0)),
+                              instrumentation_helper->getTypeFor(IType::extent));
+      }
       if (!single_byte_type) {
         return IRB.CreateUDiv(bytes, type_size_value);
       }
@@ -134,11 +140,13 @@ InstrCount MemOpInstrumentation::instrumentHeap(const HeapArgList& heap) {
         bool matches_type_size{false};
         if (auto* const_elem_size = llvm::dyn_cast<ConstantInt>(elem_size)) {
           elem_size_is_one = const_elem_size->equalsInt(1);
-          if (auto* const_type_size = llvm::dyn_cast<ConstantInt>(type_size_value)) {
-            matches_type_size = const_elem_size->equalsInt(const_type_size->getZExtValue());
+          if (!zero_size_type) {
+            if (auto* const_type_size = llvm::dyn_cast<ConstantInt>(type_size_value)) {
+              matches_type_size = const_elem_size->equalsInt(const_type_size->getZExtValue());
+            }
           }
         }
-        if (zero_size_type || matches_type_size) {
+        if (matches_type_size) {
           element_count = elems;
         } else {
           auto bytes    = elem_size_is_one ? elems : IRB.CreateMul(elems, elem_size);
