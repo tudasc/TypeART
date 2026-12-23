@@ -43,7 +43,7 @@ static void check_containing(const char* label, const void* addr) {
 int main(void) {
   // One buffer, recorded twice in sequence: the second __typeart_alloc for
   // the same address overwrites the first record. This keeps every query
-  // address inside a single tracked extent (no neighbouring allocations).
+  // address inside a single tracked extent (no neighboring allocations).
   char buf[32];
 
   __typeart_alloc(buf, TYPEART_VOID, 32);
