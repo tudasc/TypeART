@@ -14,8 +14,6 @@
 
 #include "Instrumentation.h"
 #include "InstrumentationHelper.h"
-#include "configuration/Configuration.h"
-#include "support/ConfigurationBase.h"
 #include "support/Logger.h"
 #include "support/TypeUtil.h"
 #include "support/Util.h"
@@ -41,9 +39,8 @@ using namespace llvm;
 
 namespace typeart {
 
-MemOpArgCollector::MemOpArgCollector(const config::Configuration& typeart_conf, TypeGenerator* tm,
-                                     InstrumentationHelper& instr)
-    : ArgumentCollector(), typeart_config(typeart_conf), type_m(tm), instr_helper(&instr) {
+MemOpArgCollector::MemOpArgCollector(TypeGenerator* tm, InstrumentationHelper& instr)
+    : ArgumentCollector(), type_m(tm), instr_helper(&instr) {
 }
 
 HeapArgList MemOpArgCollector::collectHeap(const MallocDataList& mallocs) {
