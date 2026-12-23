@@ -31,6 +31,7 @@ int* test_int_dyn_both(size_t n, size_t m) {
   return p;
 }
 
+// clang-format off
 // CHECK-LABEL: define{{.*}} @test_void_const(
 // CHECK: [[P1:%[0-9a-z.]+]] = call{{.*}} {{i8\*|ptr}} @calloc(i64{{( noundef)?}} 10, i64{{( noundef)?}} 4)
 // CHECK-NEXT: call void @__typeart_alloc({{i8\*|ptr}} [[P1]], i32 3, i64 40)
@@ -52,3 +53,4 @@ int* test_int_dyn_both(size_t n, size_t m) {
 // CHECK-NEXT: [[BYTES:%[0-9a-z.]+]] = mul i64 [[N5]], [[M5]]
 // CHECK-NEXT: [[COUNT:%[0-9a-z.]+]] = udiv i64 [[BYTES]], 4
 // CHECK-NEXT: call void @__typeart_alloc({{i8\*|ptr}} [[P5]], i32 13, i64 [[COUNT]])
+// clang-format on

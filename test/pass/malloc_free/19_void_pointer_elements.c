@@ -27,6 +27,7 @@ void test_stack_void_ptr_array(void) {
   use(arr);
 }
 
+// clang-format off
 // CHECK-LABEL: define{{.*}} @test_malloc_void_ptr(
 // CHECK: [[P1:%[0-9a-z.]+]] = call{{.*}} {{i8\*|ptr}} @malloc(i64{{( noundef)?}} 32)
 // CHECK-NEXT: call void @__typeart_alloc({{i8\*|ptr}} [[P1]], i32 30, i64 4)
@@ -42,3 +43,4 @@ void test_stack_void_ptr_array(void) {
 // CHECK-LABEL: define{{.*}} @test_stack_void_ptr_array(
 // CHECK: [[A:%[0-9a-z.]+]] = alloca [4 x {{i8\*|ptr}}]
 // CHECK: call void @__typeart_alloc_stack({{i8\*|ptr}} {{.*}}, i32 30, i64 4)
+// clang-format on
