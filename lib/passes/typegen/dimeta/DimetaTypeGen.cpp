@@ -523,7 +523,7 @@ class DimetaTypeManager final : public TypeIDGenerator {
       if (val) {
         LOG_DEBUG("Registering global")
 
-        return {getOrRegister(val->type, true), array_size(val->type)};
+        return {getOrRegister(val->type, false), global->getValueType()->isPointerTy() ? 1 : array_size(val->type)};
       }
     }
     return {TYPEART_UNKNOWN_TYPE, 0};

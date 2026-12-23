@@ -1,0 +1,51 @@
+// clang-format off
+// RUN: %c-to-llvm %s | %apply-typeart --typeart-global=true -S 2>&1 | %filecheck %s --check-prefixes CHECK,%llvm-version-check
+// REQUIRES: dimeta
+// clang-format on
+
+struct S {
+  int x;
+  double y;
+};
+
+int* gi;
+int* giarr[4];
+struct S* gs;
+int (*pa)[4];
+int a[4];
+int m[2][3];
+void* g;
+void* garr[4];
+
+extern void use(const void*);
+
+void foo(void) {
+  use(&gi);
+  use(&giarr);
+  use(&gs);
+  use(&pa);
+  use(&a);
+  use(&m);
+  use(&g);
+  use(&garr);
+}
+
+// CHECK: void @__typeart_init_module_
+// CHECK-NEXT: entry:
+// LLVM-DAG: call void @__typeart_alloc_global(ptr @gi, i32 1, i64 1)
+// LLVM_LEGACY-DAG: call void @__typeart_alloc_global(i8* bitcast (i32** @gi to i8*), i32 1, i64 1)
+// LLVM-DAG: call void @__typeart_alloc_global(ptr @giarr, i32 1, i64 4)
+// LLVM_LEGACY-DAG: call void @__typeart_alloc_global(i8* bitcast ([4 x i32*]* @giarr to i8*), i32 1, i64 4)
+// LLVM-DAG: call void @__typeart_alloc_global(ptr @gs, i32 1, i64 1)
+// LLVM_LEGACY-DAG: call void @__typeart_alloc_global(i8* bitcast (%struct.S** @gs to i8*), i32 1, i64 1)
+// LLVM-DAG: call void @__typeart_alloc_global(ptr @pa, i32 1, i64 1)
+// LLVM_LEGACY-DAG: call void @__typeart_alloc_global(i8* bitcast ([4 x i32]** @pa to i8*), i32 1, i64 1)
+// LLVM-DAG: call void @__typeart_alloc_global(ptr @a, i32 13, i64 4)
+// LLVM_LEGACY-DAG: call void @__typeart_alloc_global(i8* bitcast ([4 x i32]* @a to i8*), i32 13, i64 4)
+// LLVM-DAG: call void @__typeart_alloc_global(ptr @m, i32 13, i64 6)
+// LLVM_LEGACY-DAG: call void @__typeart_alloc_global(i8* bitcast ([2 x [3 x i32]]* @m to i8*), i32 13, i64 6)
+// LLVM-DAG: call void @__typeart_alloc_global(ptr @g, i32 3, i64 1)
+// LLVM_LEGACY-DAG: call void @__typeart_alloc_global(i8* bitcast (i8** @g to i8*), i32 3, i64 1)
+// LLVM-DAG: call void @__typeart_alloc_global(ptr @garr, i32 3, i64 4)
+// LLVM_LEGACY-DAG: call void @__typeart_alloc_global(i8* bitcast ([4 x i8*]* @garr to i8*), i32 3, i64 4)
+// CHECK: ret void
