@@ -98,8 +98,10 @@ InstrCount MemOpInstrumentation::instrumentHeap(const HeapArgList& heap) {
     Value* pointer_value = args.get_value(ArgMap::ID::pointer);
 
     bool single_byte_type{false};
+    bool zero_size_type{false};
     if (auto* const_int = llvm::dyn_cast<ConstantInt>(type_size_value)) {
       single_byte_type = const_int->equalsInt(1);
+      zero_size_type   = const_int->equalsInt(0);
     }
 
     Value* element_count{nullptr};
@@ -130,13 +132,21 @@ InstrCount MemOpInstrumentation::instrumentHeap(const HeapArgList& heap) {
         break;
       }
       case MemOpKind::CallocLike: {
-        const bool lacks_bitcast = malloc.primary == nullptr && is_llvm_ir_type;
-        if (lacks_bitcast || dimeta_calc_byte_size) {
-          auto elems     = args.get_value(ArgMap::ID::element_count);
-          auto type_size = args.get_value(ArgMap::ID::type_size);
-          element_count  = IRB.CreateMul(elems, type_size);
+        auto elems     = args.get_value(ArgMap::ID::element_count);
+        auto elem_size = args.get_value(ArgMap::ID::calloc_elem_size);
+        bool elem_size_is_one{false};
+        bool matches_type_size{false};
+        if (auto* const_elem_size = llvm::dyn_cast<ConstantInt>(elem_size)) {
+          elem_size_is_one = const_elem_size->equalsInt(1);
+          if (auto* const_type_size = llvm::dyn_cast<ConstantInt>(type_size_value)) {
+            matches_type_size = const_elem_size->equalsInt(const_type_size->getZExtValue());
+          }
+        }
+        if (zero_size_type || (!dimeta_calc_byte_size && matches_type_size)) {
+          element_count = elems;
         } else {
-          element_count = args.get_value(ArgMap::ID::element_count);
+          auto bytes    = elem_size_is_one ? elems : IRB.CreateMul(elems, elem_size);
+          element_count = calculate_element_count(bytes);
         }
         break;
       }

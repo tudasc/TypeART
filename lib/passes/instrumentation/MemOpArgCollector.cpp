@@ -50,9 +50,6 @@ HeapArgList MemOpArgCollector::collectHeap(const MallocDataList& mallocs) {
   HeapArgList list;
   list.reserve(mallocs.size());
 
-  TypegenImplementation type_gen = typeart_config[config::ConfigStdArgs::typegen];
-  const bool is_llvm_ir_type     = static_cast<int>(type_gen) == static_cast<int>(TypegenImplementation::IR);
-
   for (const MallocData& mdata : mallocs) {
     ArgMap arg_map;
     const auto malloc_call = mdata.call;
@@ -90,11 +87,8 @@ HeapArgList MemOpArgCollector::collectHeap(const MallocDataList& mallocs) {
 
         break;
       case MemOpKind::CallocLike: {
-        if (mdata.primary == nullptr && is_llvm_ir_type) {
-          // we need the second arg when the calloc type is identified as void* to calculate total bytes allocated
-          type_size_const = malloc_call->getOperand(1);
-        }
-        element_count = malloc_call->getOperand(0);
+        arg_map[ArgMap::ID::calloc_elem_size] = malloc_call->getOperand(1);
+        element_count                         = malloc_call->getOperand(0);
         break;
       }
       case MemOpKind::ReallocLike:
