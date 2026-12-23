@@ -14,8 +14,6 @@
 
 #include "Instrumentation.h"
 #include "InstrumentationHelper.h"
-#include "configuration/Configuration.h"
-#include "support/ConfigurationBase.h"
 #include "support/Logger.h"
 #include "support/TypeUtil.h"
 #include "support/Util.h"
@@ -41,17 +39,13 @@ using namespace llvm;
 
 namespace typeart {
 
-MemOpArgCollector::MemOpArgCollector(const config::Configuration& typeart_conf, TypeGenerator* tm,
-                                     InstrumentationHelper& instr)
-    : ArgumentCollector(), typeart_config(typeart_conf), type_m(tm), instr_helper(&instr) {
+MemOpArgCollector::MemOpArgCollector(TypeGenerator* tm, InstrumentationHelper& instr)
+    : ArgumentCollector(), type_m(tm), instr_helper(&instr) {
 }
 
 HeapArgList MemOpArgCollector::collectHeap(const MallocDataList& mallocs) {
   HeapArgList list;
   list.reserve(mallocs.size());
-
-  TypegenImplementation type_gen = typeart_config[config::ConfigStdArgs::typegen];
-  const bool is_llvm_ir_type     = static_cast<int>(type_gen) == static_cast<int>(TypegenImplementation::IR);
 
   for (const MallocData& mdata : mallocs) {
     ArgMap arg_map;
@@ -90,11 +84,8 @@ HeapArgList MemOpArgCollector::collectHeap(const MallocDataList& mallocs) {
 
         break;
       case MemOpKind::CallocLike: {
-        if (mdata.primary == nullptr && is_llvm_ir_type) {
-          // we need the second arg when the calloc type is identified as void* to calculate total bytes allocated
-          type_size_const = malloc_call->getOperand(1);
-        }
-        element_count = malloc_call->getOperand(0);
+        arg_map[ArgMap::ID::calloc_elem_size] = malloc_call->getOperand(1);
+        element_count                         = malloc_call->getOperand(0);
         break;
       }
       case MemOpKind::ReallocLike:
@@ -177,9 +168,6 @@ StackArgList MemOpArgCollector::collectStack(const AllocaDataList& allocs) {
     }
 
     auto type_size = type_m->getTypeDatabase().getTypeSize(type_id);
-    if (type_id == TYPEART_VOID) {
-      type_size = 1;
-    }
 
     LOG_DEBUG("Alloca Type " << type_id << " with " << type_size << " and num elems " << num_elements)
 
@@ -223,9 +211,6 @@ GlobalArgList MemOpArgCollector::collectGlobal(const GlobalDataList& globals) {
     }
 
     auto type_size = type_m->getTypeDatabase().getTypeSize(type_id);
-    if (type_id == TYPEART_VOID) {
-      type_size = 1;
-    }
 
     LOG_DEBUG("Global Type " << type_id << " with " << type_size << " and num elems " << num_elements)
 

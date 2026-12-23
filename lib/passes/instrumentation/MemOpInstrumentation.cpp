@@ -69,8 +69,6 @@ MemOpInstrumentation::MemOpInstrumentation(const config::Configuration& typeart_
 
 InstrCount MemOpInstrumentation::instrumentHeap(const HeapArgList& heap) {
   InstrCount counter{0};
-  auto type_gen              = typeart_config[config::ConfigStdArgs::typegen];
-  const bool is_llvm_ir_type = static_cast<int>(type_gen) == static_cast<int>(TypegenImplementation::IR);
 
   for (const auto& [malloc, args] : heap) {
     auto kind = malloc.kind;
@@ -98,8 +96,10 @@ InstrCount MemOpInstrumentation::instrumentHeap(const HeapArgList& heap) {
     Value* pointer_value = args.get_value(ArgMap::ID::pointer);
 
     bool single_byte_type{false};
+    bool zero_size_type{false};
     if (auto* const_int = llvm::dyn_cast<ConstantInt>(type_size_value)) {
       single_byte_type = const_int->equalsInt(1);
+      zero_size_type   = const_int->equalsInt(0);
     }
 
     Value* element_count{nullptr};
@@ -107,10 +107,14 @@ InstrCount MemOpInstrumentation::instrumentHeap(const HeapArgList& heap) {
     // auto parent_f = malloc.call->getFunction();
     // const bool omp = util::omp::isOmpContext(parent_f);
 
-    const bool dimeta_calc_byte_size = !is_llvm_ir_type && (typeid_value->equalsInt(TYPEART_VOID));
-
-    const auto calculate_element_count = [&](const auto bytes) {
-      if (!(single_byte_type || dimeta_calc_byte_size)) {
+    const auto calculate_element_count = [&](const auto bytes) -> Value* {
+      if (zero_size_type) {
+        // Unknown (forward-declared) or empty type: avoid div-by-zero and never fabricate count > 1,
+        // while keeping count == 0 for zero-byte allocations so the runtime flags them.
+        return IRB.CreateZExt(IRB.CreateICmpNE(bytes, ConstantInt::get(bytes->getType(), 0)),
+                              instrumentation_helper->getTypeFor(IType::extent));
+      }
+      if (!single_byte_type) {
         return IRB.CreateUDiv(bytes, type_size_value);
       }
       return bytes;
@@ -123,20 +127,30 @@ InstrCount MemOpInstrumentation::instrumentHeap(const HeapArgList& heap) {
         [[fallthrough]];
       case MemOpKind::MallocLike: {
         element_count = args.lookup(ArgMap::ID::element_count);
-        if (element_count == nullptr || dimeta_calc_byte_size) {
+        if (element_count == nullptr) {
           auto bytes    = args.get_value(ArgMap::ID::byte_count);  // can be null (for calloc, realloc)
           element_count = calculate_element_count(bytes);
         }
         break;
       }
       case MemOpKind::CallocLike: {
-        const bool lacks_bitcast = malloc.primary == nullptr && is_llvm_ir_type;
-        if (lacks_bitcast || dimeta_calc_byte_size) {
-          auto elems     = args.get_value(ArgMap::ID::element_count);
-          auto type_size = args.get_value(ArgMap::ID::type_size);
-          element_count  = IRB.CreateMul(elems, type_size);
+        auto elems     = args.get_value(ArgMap::ID::element_count);
+        auto elem_size = args.get_value(ArgMap::ID::calloc_elem_size);
+        bool elem_size_is_one{false};
+        bool matches_type_size{false};
+        if (auto* const_elem_size = llvm::dyn_cast<ConstantInt>(elem_size)) {
+          elem_size_is_one = const_elem_size->equalsInt(1);
+          if (!zero_size_type) {
+            if (auto* const_type_size = llvm::dyn_cast<ConstantInt>(type_size_value)) {
+              matches_type_size = const_elem_size->equalsInt(const_type_size->getZExtValue());
+            }
+          }
+        }
+        if (matches_type_size) {
+          element_count = elems;
         } else {
-          element_count = args.get_value(ArgMap::ID::element_count);
+          auto bytes    = elem_size_is_one ? elems : IRB.CreateMul(elems, elem_size);
+          element_count = calculate_element_count(bytes);
         }
         break;
       }
@@ -308,7 +322,9 @@ InstrCount MemOpInstrumentation::instrumentGlobal(const GlobalArgList& globals) 
 
     BasicBlock* entry = BasicBlock::Create(c, "entry", ctorFunction);
 
-    llvm::appendToGlobalCtors(*m, ctorFunction, 0, nullptr);
+    // Priority 1 runs after the type-registration ctor (i.e., __typeart_init_module_type_globals,
+    // with priority 0 in TypeIDProvider.cpp), whose types this ctor's callbacks rely on.
+    llvm::appendToGlobalCtors(*m, ctorFunction, 1, nullptr);
 
     return entry;
   };
