@@ -362,6 +362,11 @@ class DimetaTypeManager final : public TypeIDGenerator {
 
   int registerVectorType(const dimeta::QualifiedFundamental& f, bool top_level) {
     LOG_DEBUG("Vector-like type found")
+    const auto [ptr_type_id, count] = typeid_if_ptr(f);
+    if ((top_level && count > 1) || (!top_level && count > 0)) {
+      return ptr_type_id.value();
+    }
+
     assert(!f.typedef_name.empty() && "Vector types need to be typedef'ed.");
 
     const auto vec_name    = f.typedef_name;

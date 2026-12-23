@@ -3,6 +3,8 @@
 // REQUIRES: dimeta
 // clang-format on
 
+typedef float float4 __attribute__((vector_size(16)));
+
 struct S {
   int x;
   double y;
@@ -16,6 +18,8 @@ int a[4];
 int m[2][3];
 void* g;
 void* garr[4];
+float4* gv;
+float4* gvarr[3];
 
 extern void use(const void*);
 
@@ -28,6 +32,8 @@ void foo(void) {
   use(&m);
   use(&g);
   use(&garr);
+  use(&gv);
+  use(&gvarr);
 }
 
 // CHECK: void @__typeart_init_module_
@@ -48,4 +54,8 @@ void foo(void) {
 // LLVM_LEGACY-DAG: call void @__typeart_alloc_global(i8* bitcast (i8** @g to i8*), i32 30, i64 1)
 // LLVM-DAG: call void @__typeart_alloc_global(ptr @garr, i32 30, i64 4)
 // LLVM_LEGACY-DAG: call void @__typeart_alloc_global(i8* bitcast ([4 x i8*]* @garr to i8*), i32 30, i64 4)
+// LLVM-DAG: call void @__typeart_alloc_global(ptr @gv, i32 1, i64 1)
+// LLVM_LEGACY-DAG: call void @__typeart_alloc_global(i8* bitcast (<4 x float>** @gv to i8*), i32 1, i64 1)
+// LLVM-DAG: call void @__typeart_alloc_global(ptr @gvarr, i32 1, i64 3)
+// LLVM_LEGACY-DAG: call void @__typeart_alloc_global(i8* bitcast ([3 x <4 x float>*]* @gvarr to i8*), i32 1, i64 3)
 // CHECK: ret void
