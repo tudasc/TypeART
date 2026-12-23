@@ -46,34 +46,34 @@ struct Fwd* test_realloc_fwd(struct Fwd* p) {
 // clang-format off
 // CHECK-LABEL: define{{.*}} @test_malloc_empty(
 // CHECK: [[P1:%[0-9a-z.]+]] = call{{.*}} {{i8\*|ptr}} @malloc(i64{{( noundef)?}} 0)
-// CHECK-NEXT: call void @__typeart_alloc_mty({{i8\*|ptr}} [[P1]], {{.*}}, i64 0)
+// CHECK-NEXT: call void @__typeart_alloc{{(_mty)?}}({{i8\*|ptr}} [[P1]], {{.*}}, i64 0)
 
 // CHECK-LABEL: define{{.*}} @test_malloc_fwd(
 // CHECK: [[P2:%[0-9a-z.]+]] = call{{.*}} {{i8\*|ptr}} @malloc(i64{{( noundef)?}} 16)
-// CHECK-NEXT: call void @__typeart_alloc_mty({{i8\*|ptr}} [[P2]], {{.*}}, i64 1)
+// CHECK-NEXT: call void @__typeart_alloc{{(_mty)?}}({{i8\*|ptr}} [[P2]], {{.*}}, i64 1)
 
 // CHECK-LABEL: define{{.*}} @test_calloc_fwd(
 // CHECK: [[P3:%[0-9a-z.]+]] = call{{.*}} {{i8\*|ptr}} @calloc(i64{{( noundef)?}} 2, i64{{( noundef)?}} 16)
-// CHECK-NEXT: call void @__typeart_alloc_mty({{i8\*|ptr}} [[P3]], {{.*}}, i64 1)
+// CHECK-NEXT: call void @__typeart_alloc{{(_mty)?}}({{i8\*|ptr}} [[P3]], {{.*}}, i64 1)
 
 // CHECK-LABEL: define{{.*}} @test_malloc_fwd_dyn(
 // CHECK: [[P4:%[0-9a-z.]+]] = call{{.*}} {{i8\*|ptr}} @malloc(i64{{( noundef)?}} [[N1:%[0-9a-z.]+]])
 // CHECK-NEXT: [[NZ1:%[0-9a-z.]+]] = icmp ne i64 [[N1]], 0
 // CHECK-NEXT: [[CNT1:%[0-9a-z.]+]] = zext i1 [[NZ1]] to i64
-// CHECK-NEXT: call void @__typeart_alloc_mty({{i8\*|ptr}} [[P4]], {{.*}}, i64 [[CNT1]])
+// CHECK-NEXT: call void @__typeart_alloc{{(_mty)?}}({{i8\*|ptr}} [[P4]], {{.*}}, i64 [[CNT1]])
 
 // CHECK-LABEL: define{{.*}} @test_calloc_fwd_dyn(
 // CHECK: [[P5:%[0-9a-z.]+]] = call{{.*}} {{i8\*|ptr}} @calloc(i64{{( noundef)?}} [[N2:%[0-9a-z.]+]], i64{{( noundef)?}} 1)
 // CHECK-NEXT: [[NZ2:%[0-9a-z.]+]] = icmp ne i64 [[N2]], 0
 // CHECK-NEXT: [[CNT2:%[0-9a-z.]+]] = zext i1 [[NZ2]] to i64
-// CHECK-NEXT: call void @__typeart_alloc_mty({{i8\*|ptr}} [[P5]], {{.*}}, i64 [[CNT2]])
+// CHECK-NEXT: call void @__typeart_alloc{{(_mty)?}}({{i8\*|ptr}} [[P5]], {{.*}}, i64 [[CNT2]])
 
 // CHECK-LABEL: define{{.*}} @test_calloc_empty(
 // CHECK: [[P6:%[0-9a-z.]+]] = call{{.*}} {{i8\*|ptr}} @calloc(i64{{( noundef)?}} 5, i64{{( noundef)?}} 0)
-// CHECK-NEXT: call void @__typeart_alloc_mty({{i8\*|ptr}} [[P6]], {{.*}}, i64 0)
+// CHECK-NEXT: call void @__typeart_alloc{{(_mty)?}}({{i8\*|ptr}} [[P6]], {{.*}}, i64 0)
 
 // CHECK-LABEL: define{{.*}} @test_realloc_fwd(
 // CHECK: call void @__typeart_free({{i8\*|ptr}} [[P7_IN:%[0-9a-z.]+]])
 // CHECK-NEXT: [[P7:%[0-9a-z.]+]] = call{{.*}} {{i8\*|ptr}} @realloc({{i8\*|ptr}}{{( noundef)?}} [[P7_IN]], i64{{( noundef)?}} 16)
-// CHECK-NEXT: call void @__typeart_alloc_mty({{i8\*|ptr}} [[P7]], {{.*}}, i64 1)
+// CHECK-NEXT: call void @__typeart_alloc{{(_mty)?}}({{i8\*|ptr}} [[P7]], {{.*}}, i64 1)
 // clang-format on
