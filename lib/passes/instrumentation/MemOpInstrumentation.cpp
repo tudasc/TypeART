@@ -322,7 +322,9 @@ InstrCount MemOpInstrumentation::instrumentGlobal(const GlobalArgList& globals) 
 
     BasicBlock* entry = BasicBlock::Create(c, "entry", ctorFunction);
 
-    llvm::appendToGlobalCtors(*m, ctorFunction, 0, nullptr);
+    // Priority 1 runs after the type-registration ctor (i.e., __typeart_init_module_type_globals,
+    // with priority 0 in TypeIDProvider.cpp), whose types this ctor's callbacks rely on.
+    llvm::appendToGlobalCtors(*m, ctorFunction, 1, nullptr);
 
     return entry;
   };
