@@ -20,8 +20,10 @@ static void report(const char* label, typeart_status status) {
 }
 
 int main(void) {
-  char buf[32];
-  memset(buf, 0, sizeof(buf));
+  // The tracked allocation starts inside storage, so that an address before its base is still a valid pointer.
+  char storage[40];
+  memset(storage, 0, sizeof(storage));
+  char* buf = storage + 8;
   __typeart_alloc(buf, TYPEART_CHAR_8, 32);
 
   typeart_type_info info;
@@ -41,7 +43,7 @@ int main(void) {
   // CHECK: [forged-before-base] TYPEART_UNKNOWN_ADDRESS
   {
     typeart_type_info forged = info;
-    forged.address           = buf - 8;
+    forged.address           = storage;
     typeart_base_type_info containing;
     size_t offset = 0;
     report("forged-before-base", typeart_get_containing_type(&forged, &containing, &offset));
