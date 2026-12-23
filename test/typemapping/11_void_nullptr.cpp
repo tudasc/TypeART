@@ -21,7 +21,7 @@ void foo() {
 // CHECK-NEXT: extent:          24
 // CHECK-NEXT: member_count:    3
 // CHECK-NEXT: offsets:         [ 0, 8, 16 ]
-// CHECK-NEXT: types:           [ 4, 3, 1 ]
+// CHECK-NEXT: types:           [ 4, 30, 1 ]
 // CHECK-NEXT: sizes:           [ 1, 1, 1 ]
 
 //         0 | class Y

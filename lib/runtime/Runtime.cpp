@@ -29,25 +29,21 @@ namespace typeart {
 
 namespace debug {
 
-std::string toString(const void* memAddr, int typeId, size_t count, size_t typeSize, const void* calledFrom,
-                     bool heap) {
+std::string toString(const void* memAddr, int typeId, size_t count, size_t typeSize, const void* calledFrom) {
   std::string buf;
   llvm::raw_string_ostream s(buf);
   const auto name = typeart::RuntimeSystem::get().database().getTypeName(typeId);
-  if ((typeId == TYPEART_VOID) && heap) {
-    count /= typeSize;
-  }
   s << memAddr << " " << typeId << " " << name << " " << typeSize << " " << count << " (" << calledFrom << ")";
   return s.str();
 }
 
-std::string toString(const void* memAddr, int typeId, size_t count, const void* calledFrom, bool heap) {
+std::string toString(const void* memAddr, int typeId, size_t count, const void* calledFrom) {
   const auto typeSize = typeart::RuntimeSystem::get().database().getTypeSize(typeId);
-  return toString(memAddr, typeId, count, typeSize, calledFrom, heap);
+  return toString(memAddr, typeId, count, typeSize, calledFrom);
 }
 
-std::string toString(const void* addr, const PointerInfo& info, bool heap) {
-  return toString(addr, info.typeId, info.count, info.debug, heap);
+std::string toString(const void* addr, const PointerInfo& info) {
+  return toString(addr, info.typeId, info.count, info.debug);
 }
 
 inline void printTraceStart() {

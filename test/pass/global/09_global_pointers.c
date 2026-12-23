@@ -44,8 +44,8 @@ void foo(void) {
 // LLVM_LEGACY-DAG: call void @__typeart_alloc_global(i8* bitcast ([4 x i32]* @a to i8*), i32 13, i64 4)
 // LLVM-DAG: call void @__typeart_alloc_global(ptr @m, i32 13, i64 6)
 // LLVM_LEGACY-DAG: call void @__typeart_alloc_global(i8* bitcast ([2 x [3 x i32]]* @m to i8*), i32 13, i64 6)
-// LLVM-DAG: call void @__typeart_alloc_global(ptr @g, i32 3, i64 1)
-// LLVM_LEGACY-DAG: call void @__typeart_alloc_global(i8* bitcast (i8** @g to i8*), i32 3, i64 1)
-// LLVM-DAG: call void @__typeart_alloc_global(ptr @garr, i32 3, i64 4)
-// LLVM_LEGACY-DAG: call void @__typeart_alloc_global(i8* bitcast ([4 x i8*]* @garr to i8*), i32 3, i64 4)
+// LLVM-DAG: call void @__typeart_alloc_global(ptr @g, i32 30, i64 1)
+// LLVM_LEGACY-DAG: call void @__typeart_alloc_global(i8* bitcast (i8** @g to i8*), i32 30, i64 1)
+// LLVM-DAG: call void @__typeart_alloc_global(ptr @garr, i32 30, i64 4)
+// LLVM_LEGACY-DAG: call void @__typeart_alloc_global(i8* bitcast ([4 x i8*]* @garr to i8*), i32 30, i64 4)
 // CHECK: ret void

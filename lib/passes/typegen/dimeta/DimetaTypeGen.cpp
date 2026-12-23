@@ -66,7 +66,7 @@ std::pair<std::optional<typeart_builtin_type>, int> typeid_if_ptr(const Type& ty
       case FundamentalType::Encoding::kNullptr:
         return {TYPEART_NULLPOINTER, count};
       case FundamentalType::Encoding::kVoid:
-        return {TYPEART_VOID, count};
+        return {TYPEART_VOID_POINTER, count};
       default:
         break;
     }

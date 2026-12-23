@@ -71,6 +71,9 @@ typedef struct typeart_source_loc_t {
  * For nested types with classes/structs, the containing type is resolved recursively, until an exact with the address
  * is found.
  * base_type_info is the outermost type and array element count at the given address.
+ * For all returned type infos, `count * typeart_get_type_size(type_id)` equals the number of bytes from the address
+ * to the end of the allocation or struct member (for `TYPEART_VOID`, size is 1 byte; for `TYPEART_VOID_POINTER`, size
+ * is `sizeof(void*)`).
  *
  * Code example:
  * {

@@ -69,8 +69,6 @@ MemOpInstrumentation::MemOpInstrumentation(const config::Configuration& typeart_
 
 InstrCount MemOpInstrumentation::instrumentHeap(const HeapArgList& heap) {
   InstrCount counter{0};
-  auto type_gen              = typeart_config[config::ConfigStdArgs::typegen];
-  const bool is_llvm_ir_type = static_cast<int>(type_gen) == static_cast<int>(TypegenImplementation::IR);
 
   for (const auto& [malloc, args] : heap) {
     auto kind = malloc.kind;
@@ -109,10 +107,8 @@ InstrCount MemOpInstrumentation::instrumentHeap(const HeapArgList& heap) {
     // auto parent_f = malloc.call->getFunction();
     // const bool omp = util::omp::isOmpContext(parent_f);
 
-    const bool dimeta_calc_byte_size = !is_llvm_ir_type && (typeid_value->equalsInt(TYPEART_VOID));
-
     const auto calculate_element_count = [&](const auto bytes) {
-      if (!(single_byte_type || dimeta_calc_byte_size)) {
+      if (!single_byte_type) {
         return IRB.CreateUDiv(bytes, type_size_value);
       }
       return bytes;
@@ -125,7 +121,7 @@ InstrCount MemOpInstrumentation::instrumentHeap(const HeapArgList& heap) {
         [[fallthrough]];
       case MemOpKind::MallocLike: {
         element_count = args.lookup(ArgMap::ID::element_count);
-        if (element_count == nullptr || dimeta_calc_byte_size) {
+        if (element_count == nullptr) {
           auto bytes    = args.get_value(ArgMap::ID::byte_count);  // can be null (for calloc, realloc)
           element_count = calculate_element_count(bytes);
         }
@@ -142,7 +138,7 @@ InstrCount MemOpInstrumentation::instrumentHeap(const HeapArgList& heap) {
             matches_type_size = const_elem_size->equalsInt(const_type_size->getZExtValue());
           }
         }
-        if (zero_size_type || (!dimeta_calc_byte_size && matches_type_size)) {
+        if (zero_size_type || matches_type_size) {
           element_count = elems;
         } else {
           auto bytes    = elem_size_is_one ? elems : IRB.CreateMul(elems, elem_size);

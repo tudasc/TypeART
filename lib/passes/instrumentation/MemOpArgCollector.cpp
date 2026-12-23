@@ -171,9 +171,6 @@ StackArgList MemOpArgCollector::collectStack(const AllocaDataList& allocs) {
     }
 
     auto type_size = type_m->getTypeDatabase().getTypeSize(type_id);
-    if (type_id == TYPEART_VOID) {
-      type_size = 1;
-    }
 
     LOG_DEBUG("Alloca Type " << type_id << " with " << type_size << " and num elems " << num_elements)
 
@@ -217,9 +214,6 @@ GlobalArgList MemOpArgCollector::collectGlobal(const GlobalDataList& globals) {
     }
 
     auto type_size = type_m->getTypeDatabase().getTypeSize(type_id);
-    if (type_id == TYPEART_VOID) {
-      type_size = 1;
-    }
 
     LOG_DEBUG("Global Type " << type_id << " with " << type_size << " and num elems " << num_elements)
 

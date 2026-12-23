@@ -22,7 +22,7 @@ typedef enum typeart_builtin_type_t {  // NOLINT
 
   TYPEART_POINTER,
   TYPEART_VTABLE_POINTER,
-  TYPEART_VOID,
+  TYPEART_VOID,  // Untyped memory (1 byte per element); distinct from TYPEART_VOID_POINTER.
   TYPEART_NULLPOINTER,
 
   TYPEART_BOOL,
@@ -58,6 +58,7 @@ typedef enum typeart_builtin_type_t {  // NOLINT
   TYPEART_COMPLEX_256,
 
   TYPEART_WCHAR,
+  TYPEART_VOID_POINTER,  // A void* pointer value (sizeof(void*) bytes per element).
 
   TYPEART_NUM_VALID_IDS,
 
