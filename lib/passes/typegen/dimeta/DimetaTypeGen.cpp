@@ -198,15 +198,14 @@ std::string get_anon_struct_identifier(const dimeta::QualifiedCompound& compound
 template <typename Type>
 dimeta::ArraySize array_size(const Type& type) {
   return detail::apply_function(type, [](const auto& t) -> dimeta::Extent {
-    if (t.array_size.size() > 1 || (t.is_vector && t.array_size.size() > 2)) {
-      LOG_ERROR("Unsupported array size number count > 1 for array type or > 2 for vector")
+    // dimeta reports one size per array level, outermost first: multiply them (nested typedefs
+    // add levels, e.g., typedef'ed arr_t[4] used as arr_t[2] gives {2, 4} -> 8). Vectors append their lane
+    // count last. Drop it, as a vector type already accounts for its lanes via its own members.
+    const auto num_array_sizes          = t.array_size.size() - (t.is_vector && !t.array_size.empty() ? 1 : 0);
+    dimeta::ArraySize array_size_factor = 1;
+    for (size_t i = 0; i < num_array_sizes; ++i) {
+      array_size_factor *= t.array_size.at(i);
     }
-    // Vector array-size does not count towards array type-size
-    if (t.is_vector && t.array_size.size() == 1) {
-      return 1;
-    }
-    const auto array_size_factor = t.array_size.empty() ? 1 : t.array_size.at(0);
-
     return array_size_factor;
   });
 }
