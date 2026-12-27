@@ -124,12 +124,13 @@ bool TypeDB::isUserDefinedType(int type_id) const {
   if (structInfo != nullptr) {
     LOG_DEBUG(structInfo->name << " " << static_cast<int>(structInfo->flag) << " "
                                << (static_cast<int>(structInfo->flag) == static_cast<int>(StructTypeFlag::USER_DEFINED))
-                               << " "
-                               << (static_cast<int>(structInfo->flag) == static_cast<int>(StructTypeFlag::UNION)))
+                               << " " << (static_cast<int>(structInfo->flag) == static_cast<int>(StructTypeFlag::UNION))
+                               << " " << (static_cast<int>(structInfo->flag) == static_cast<int>(StructTypeFlag::ENUM)))
   }
   return (structInfo != nullptr) &&
          (static_cast<int>(structInfo->flag) == static_cast<int>(StructTypeFlag::USER_DEFINED) ||
-          static_cast<int>(structInfo->flag) == static_cast<int>(StructTypeFlag::UNION));
+          static_cast<int>(structInfo->flag) == static_cast<int>(StructTypeFlag::UNION) ||
+          static_cast<int>(structInfo->flag) == static_cast<int>(StructTypeFlag::ENUM));
 }
 
 bool TypeDB::isVectorType(int type_id) const {
@@ -147,6 +148,15 @@ bool TypeDB::isUnion(int type_id) const {
                                << (static_cast<int>(structInfo->flag) == static_cast<int>(StructTypeFlag::UNION)))
   }
   return (structInfo != nullptr) && (static_cast<int>(structInfo->flag) == static_cast<int>(StructTypeFlag::UNION));
+}
+
+bool TypeDB::isEnum(int type_id) const {
+  const auto* structInfo = getStructInfo(type_id);
+  if (structInfo != nullptr) {
+    LOG_DEBUG(structInfo->name << " " << static_cast<int>(structInfo->flag) << " "
+                               << (static_cast<int>(structInfo->flag) == static_cast<int>(StructTypeFlag::ENUM)))
+  }
+  return (structInfo != nullptr) && (static_cast<int>(structInfo->flag) == static_cast<int>(StructTypeFlag::ENUM));
 }
 
 bool TypeDB::isValid(int type_id) const {

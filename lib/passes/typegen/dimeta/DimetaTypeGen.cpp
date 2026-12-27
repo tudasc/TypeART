@@ -169,6 +169,27 @@ dimeta::ArraySize vector_num_elements(const Type& type) {
 
 std::string get_anon_struct_identifier(const dimeta::QualifiedCompound& compound) {
   llvm::MD5 compound_hash;
+  const bool is_enum = compound.type.type == dimeta::CompoundType::Tag::kEnum ||
+                       compound.type.type == dimeta::CompoundType::Tag::kEnumClass;
+  if (is_enum) {
+    if (compound.type.enum_info) {
+      if (compound.type.enum_info->underlying_type) {
+        const auto& underlying = compound.type.enum_info->underlying_type.value();
+        compound_hash.update(std::to_string(static_cast<int>(underlying.encoding)) +
+                             std::to_string(static_cast<int>(underlying.extent)));
+      }
+      for (const auto& enumerator : compound.type.enum_info->enumerators) {
+        compound_hash.update(enumerator.name);
+        compound_hash.update(std::to_string(enumerator.value));
+        compound_hash.update("\0");
+      }
+    }
+    compound_hash.update(compound.type.extent);
+    compound_hash.update("\0");
+    llvm::MD5::MD5Result hash_result;
+    compound_hash.final(hash_result);
+    return "anonymous_enum_" + std::string(hash_result.digest().str());
+  }
   if (compound.type.members.empty()) {
     LOG_WARNING("Anonymous struct has no members")
   }
@@ -419,6 +440,9 @@ class DimetaTypeManager final : public TypeIDGenerator {
       return ptr_type_id.value();
     }
 
+    const bool is_enum = compound.type == CompoundType::Tag::kEnum || compound.type == CompoundType::Tag::kEnumClass;
+    const bool has_enum_underlying = is_enum && compound.enum_info && compound.enum_info->underlying_type.has_value();
+
     bool is_forward_declaration = false;
     const auto existing_id      = fetch_id(name_or_typedef);
     if (existing_id) {
@@ -434,6 +458,33 @@ class DimetaTypeManager final : public TypeIDGenerator {
     StructTypeInfo struct_info;
     struct_info.type_id = id;
     struct_info.name    = name_or_typedef;
+
+    if (is_enum) {
+      if (has_enum_underlying) {
+        // Defined enum (populated or empty, e.g. `enum class Empty {}`, `std::byte`), or any
+        // forward-declared enum whose DWARF provides a baseType: single-member ENUM record.
+        const auto& underlying_fundamental = compound.enum_info->underlying_type.value();
+        QualifiedFundamental underlying;
+        underlying.type         = underlying_fundamental;
+        struct_info.flag        = StructTypeFlag::ENUM;
+        struct_info.extent      = compound.extent > 0 ? compound.extent : underlying_fundamental.extent;
+        struct_info.num_members = 1;
+        struct_info.offsets.push_back(0);
+        struct_info.member_types.push_back(getOrRegister(underlying));
+        struct_info.array_sizes.push_back(1);
+      } else {
+        // Forward-declared enum without baseType in DWARF (e.g. `enum class Opaque : short;`
+        // with extent=2, or C `enum CFwd;` with extent=0).
+        struct_info.flag        = q.is_forward_decl ? StructTypeFlag::FWD_DECL : StructTypeFlag::ENUM;
+        struct_info.extent      = compound.extent;
+        struct_info.num_members = 0;
+      }
+
+      LOG_DEBUG("Registering enum type with id " << id)
+      typeDB->registerStruct(struct_info, is_forward_declaration);
+      structMap.insert({struct_info.name, id});
+      return id;
+    }
     if (q.is_forward_decl) {
       struct_info.flag = StructTypeFlag::FWD_DECL;
     } else {

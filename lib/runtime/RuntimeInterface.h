@@ -290,7 +290,7 @@ TYPEART_EXPORT bool typeart_is_struct_type(int type_id);
 
 /**
  * Returns true if the type ID is a user-defined structure type
- * (struct, class, union etc.)
+ * (struct, class, union, enum)
  *
  * \param[in] type_id The type ID.
  * \return true, false
@@ -304,6 +304,14 @@ TYPEART_EXPORT bool typeart_is_userdefined_type(int type_id);
  * \return true, false
  */
 TYPEART_EXPORT bool typeart_is_union(int type_id);
+
+/**
+ * Returns true if the type ID is a (user-defined) enum
+ *
+ * \param[in] type_id The type ID.
+ * \return true, false
+ */
+TYPEART_EXPORT bool typeart_is_enum(int type_id);
 
 /**
  * Returns true if the type ID is a LLVM SIMD vector type

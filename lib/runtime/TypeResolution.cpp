@@ -536,6 +536,11 @@ bool typeart_is_union(int type_id) {
   return typeart::RuntimeSystem::get().database().isUnion(type_id);
 }
 
+bool typeart_is_enum(int type_id) {
+  typeart::RTGuard guard;
+  return typeart::RuntimeSystem::get().database().isEnum(type_id);
+}
+
 size_t typeart_get_type_size(int type_id) {
   typeart::RTGuard guard;
   return typeart::RuntimeSystem::get().database().getTypeSize(type_id);

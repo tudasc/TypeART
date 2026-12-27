@@ -22,7 +22,7 @@
 
 namespace typeart {
 
-enum class StructTypeFlag : int { USER_DEFINED = 1, LLVM_VECTOR = 2, FWD_DECL = 4, UNION = 8, BUILTIN = 16 };
+enum class StructTypeFlag : int { USER_DEFINED = 1, LLVM_VECTOR = 2, FWD_DECL = 4, UNION = 8, BUILTIN = 16, ENUM = 32 };
 
 struct StructTypeInfo {
   int type_id;
@@ -58,6 +58,8 @@ class TypeDatabase {
   [[nodiscard]] virtual bool isVectorType(int type_id) const = 0;
 
   [[nodiscard]] virtual bool isUnion(int type_id) const = 0;
+
+  [[nodiscard]] virtual bool isEnum(int type_id) const = 0;
 
   [[nodiscard]] virtual const std::string& getTypeName(int type_id) const = 0;
 

@@ -93,6 +93,8 @@ class TypeDB final : public TypeDatabase {
 
   bool isUnion(int type_id) const override;
 
+  bool isEnum(int type_id) const override;
+
   const std::string& getTypeName(int type_id) const override;
 
   const StructTypeInfo* getStructInfo(int type_id) const override;
