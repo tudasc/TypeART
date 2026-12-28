@@ -14,6 +14,7 @@ int* gi;
 int* giarr[4];
 struct S* gs;
 int (*pa)[4];
+int (*gpa[3])[4];
 int a[4];
 int m[2][3];
 void* g;
@@ -28,6 +29,7 @@ void foo(void) {
   use(&giarr);
   use(&gs);
   use(&pa);
+  use(&gpa);
   use(&a);
   use(&m);
   use(&g);
@@ -46,6 +48,8 @@ void foo(void) {
 // LLVM_LEGACY-DAG: call void @__typeart_alloc_global(i8* bitcast (%struct.S** @gs to i8*), i32 1, i64 1)
 // LLVM-DAG: call void @__typeart_alloc_global(ptr @pa, i32 1, i64 1)
 // LLVM_LEGACY-DAG: call void @__typeart_alloc_global(i8* bitcast ([4 x i32]** @pa to i8*), i32 1, i64 1)
+// LLVM-DAG: call void @__typeart_alloc_global(ptr @gpa, i32 1, i64 3)
+// LLVM_LEGACY-DAG: call void @__typeart_alloc_global(i8* bitcast ([3 x [4 x i32]*]* @gpa to i8*), i32 1, i64 3)
 // LLVM-DAG: call void @__typeart_alloc_global(ptr @a, i32 13, i64 4)
 // LLVM_LEGACY-DAG: call void @__typeart_alloc_global(i8* bitcast ([4 x i32]* @a to i8*), i32 13, i64 4)
 // LLVM-DAG: call void @__typeart_alloc_global(ptr @m, i32 13, i64 6)

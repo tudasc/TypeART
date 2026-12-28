@@ -219,13 +219,21 @@ std::string get_anon_struct_identifier(const dimeta::QualifiedCompound& compound
 template <typename Type>
 dimeta::ArraySize array_size(const Type& type) {
   return detail::apply_function(type, [](const auto& t) -> dimeta::Extent {
-    // dimeta reports one size per array level, outermost first: multiply them (nested typedefs
-    // add levels, e.g., typedef'ed arr_t[4] used as arr_t[2] gives {2, 4} -> 8). Vectors append their lane
-    // count last. Drop it, as a vector type already accounts for its lanes via its own members.
-    const auto num_array_sizes          = t.array_size.size() - (t.is_vector && !t.array_size.empty() ? 1 : 0);
+    // Multiply outer kArray levels only (nested typedefs add levels, e.g., typedef'ed arr_t[4]
+    // used as arr_t[2] gives {2, 4} -> 8). Stop at any pointer/reference (remaining array levels
+    // belong to the pointee) or kVector (vector lanes are modeled via the vector's own members).
     dimeta::ArraySize array_size_factor = 1;
-    for (size_t i = 0; i < num_array_sizes; ++i) {
-      array_size_factor *= t.array_size.at(i);
+    size_t array_idx                    = 0;
+    for (const auto& qual : t.qual) {
+      if (qual == dimeta::Qualifier::kArray) {
+        if (array_idx < t.array_size.size()) {
+          array_size_factor *= t.array_size.at(array_idx);
+        }
+        ++array_idx;
+      } else if (qual == dimeta::Qualifier::kPtr || qual == dimeta::Qualifier::kRef ||
+                 qual == dimeta::Qualifier::kPtrToMember || qual == dimeta::Qualifier::kVector) {
+        break;
+      }
     }
     return array_size_factor;
   });
@@ -578,7 +586,7 @@ class DimetaTypeManager final : public TypeIDGenerator {
       if (val) {
         LOG_DEBUG("Registering global")
 
-        return {getOrRegister(val->type, false), global->getValueType()->isPointerTy() ? 1 : array_size(val->type)};
+        return {getOrRegister(val->type, false), array_size(val->type)};
       }
     }
     return {TYPEART_UNKNOWN_TYPE, 0};

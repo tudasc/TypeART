@@ -4,6 +4,7 @@
 // RUN: cat %tu_yaml | %filecheck %s --check-prefix=NESTED
 // RUN: cat %tu_yaml | %filecheck %s --check-prefix=VEC
 // RUN: cat %tu_yaml | %filecheck %s --check-prefix=WITHVEC
+// RUN: cat %tu_yaml | %filecheck %s --check-prefix=PTRARR
 
 // REQUIRES: dimeta
 // clang-format on
@@ -23,13 +24,21 @@ struct WithVec {
   int t;
 };
 
+struct PtrToArr {
+  int (*pa)[4];  // 1 pointer (not 4)
+  arr_t* pb[3];  // 3 pointers (not 12)
+  int t;
+};
+
 extern void use(const void*);
 
 void foo(void) {
   struct Nested n;
   struct WithVec w;
+  struct PtrToArr p;
   use(&n);
   use(&w);
+  use(&p);
 }
 
 // NESTED:      name:            {{(struct.)?}}Nested
@@ -52,3 +61,10 @@ void foo(void) {
 // WITHVEC-NEXT: offsets:         [ 0, 16, 64 ]
 // WITHVEC-NEXT: types:           [ {{[0-9]+}}, {{[0-9]+}}, 13 ]
 // WITHVEC-NEXT: sizes:           [ 1, 3, 1 ]
+
+// PTRARR:      name:            {{(struct.)?}}PtrToArr
+// PTRARR-NEXT: extent:          40
+// PTRARR-NEXT: member_count:    3
+// PTRARR-NEXT: offsets:         [ 0, 8, 32 ]
+// PTRARR-NEXT: types:           [ 1, 1, 13 ]
+// PTRARR-NEXT: sizes:           [ 1, 3, 1 ]
