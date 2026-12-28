@@ -8,7 +8,7 @@ typedef int arr_t[4];
 extern void use(const void*);
 
 void foo(void) {
-  int (*spa)[4];
+  int(*spa)[4];
   arr_t* spb[3];
   use(&spa);
   use(&spb);
