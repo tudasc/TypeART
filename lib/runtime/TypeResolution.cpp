@@ -98,9 +98,19 @@ TypeResolution::TypeArtStatus TypeResolution::getSubTypeInfo(const void* baseAdd
   }
 
   const size_t internalOffset = offset - baseOffset;
-  const size_t typeSize       = type_database.getTypeSize(memberType);
-  if (typeSize == 0) {
+  if (!type_database.isValid(memberType)) {
     return TYPEART_INVALID_ID;
+  }
+  const size_t typeSize = type_database.getTypeSize(memberType);
+  if (typeSize == 0) {
+    if (internalOffset != 0 || containerInfo.count[memberIndex] == 0) {
+      return TYPEART_BAD_ALIGNMENT;
+    }
+    *subType         = memberType;
+    *subTypeBaseAddr = detail::add_byte_offset(baseAddr, baseOffset);
+    *subTypeOffset   = 0;
+    *subTypeCount    = containerInfo.count[memberIndex];
+    return TYPEART_OK;
   }
   const size_t offsetInTypeSize = internalOffset / typeSize;
   const size_t newOffset        = internalOffset % typeSize;
@@ -242,7 +252,7 @@ TypeResolution::TypeArtStatus TypeResolution::getContainingTypeInfo(const void* 
   }
 
   if (typeSize == 0) {
-    return TYPEART_ERROR;
+    return TYPEART_UNKNOWN_ADDRESS;
   }
 
   // The address points inside a known array

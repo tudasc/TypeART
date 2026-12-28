@@ -9,6 +9,11 @@
 
 struct Empty {};
 struct Fwd;
+struct Wrapper {
+  int header;
+  struct Empty empty;
+  double d;
+};
 
 static void check_type(const char* label, const void* addr) {
   typeart_type_info info;
@@ -46,15 +51,37 @@ int main(void) {
   // CHECK: [begin-fwd-16]
   // CHECK-NOT: Zero-size allocation
   // CHECK: [fwd-16] OK count=1
+  // CHECK: [fwd-16-plus-1] ERR TYPEART_UNKNOWN_ADDRESS
+  // CHECK: [fwd-16-plus-16] ERR TYPEART_UNKNOWN_ADDRESS
+  // CHECK: [untracked-above-fwd] ERR TYPEART_UNKNOWN_ADDRESS
   // CHECK-NOT: Zero-size allocation
   // CHECK: [end-fwd-16]
   fprintf(stderr, "[begin-fwd-16]\n");
   struct Fwd* f16 = malloc(16);
   check_type("fwd-16", f16);
+  check_type("fwd-16-plus-1", (const char*)f16 + 1);
+  check_type("fwd-16-plus-16", (const char*)f16 + 16);
+  void* untracked_local = NULL;
+  check_type("untracked-above-fwd", &untracked_local);
   fprintf(stderr, "[end-fwd-16]\n");
   if (f16 != NULL) {
     free(f16);
   }
+
+  // CHECK: [begin-wrapper]
+  // CHECK: [wrapper-empty] OK count=1
+  // CHECK: [wrapper-empty-pad] ERR TYPEART_BAD_ALIGNMENT
+  // CHECK: [wrapper-d] OK count=1
+  // CHECK: [end-wrapper]
+  fprintf(stderr, "[begin-wrapper]\n");
+  struct Wrapper* w = malloc(sizeof(struct Wrapper));
+  if (w != NULL) {
+    check_type("wrapper-empty", &w->empty);
+    check_type("wrapper-empty-pad", (const char*)&w->empty + 1);
+    check_type("wrapper-d", &w->d);
+    free(w);
+  }
+  fprintf(stderr, "[end-wrapper]\n");
 
   return 0;
 }
