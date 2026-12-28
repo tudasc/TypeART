@@ -12,6 +12,7 @@ int main(void) {
   const void* type_ptr = NULL;
 
   __typeart_alloc(addr, type_id, extent);
+  __typeart_alloc_bytes(addr, type_id, extent);
   __typeart_alloc_global(addr, type_id, extent);
   __typeart_alloc_stack(addr, type_id, extent);
   __typeart_free(addr);
@@ -19,16 +20,24 @@ int main(void) {
 
   // called (only) from OpenMP context:
   __typeart_alloc_omp(addr, type_id, extent);
+  __typeart_alloc_bytes_omp(addr, type_id, extent);
   __typeart_alloc_stack_omp(addr, type_id, extent);
   __typeart_free_omp(addr);
   __typeart_leave_scope_omp(count);
 
+  __typeart_alloc_gpu(addr, type_id, extent);
+  __typeart_alloc_bytes_gpu(addr, type_id, extent);
+
   __typeart_alloc_mty(addr, info_ptr, count);
+  __typeart_alloc_bytes_mty(addr, info_ptr, extent);
   __typeart_alloc_global_mty(addr, info_ptr, count);
   __typeart_alloc_stack_mty(addr, info_ptr, count);
   __typeart_register_type(type_ptr);
   __typeart_alloc_global_mty_omp(addr, info_ptr, count);
   __typeart_alloc_stack_mty_omp(addr, info_ptr, count);
+  __typeart_alloc_bytes_mty_omp(addr, info_ptr, extent);
+  __typeart_alloc_mty_gpu(addr, info_ptr, count);
+  __typeart_alloc_bytes_mty_gpu(addr, info_ptr, extent);
 
   return 0;
 }

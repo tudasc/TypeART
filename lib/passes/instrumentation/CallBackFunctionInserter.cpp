@@ -66,7 +66,8 @@ llvm::CallInst* CallbackFunctionInserter::create_instrumentation_call(llvm::IRBu
 
 llvm::CallInst* CallbackFunctionInserter::insert_heap_instrumentation(llvm::IRBuilder<>& IRB, llvm::CallBase* heap_call,
                                                                       InstrumentationPayload args) {
-  return create_instrumentation_call(IRB, IFunc::heap, heap_call, args);
+  const auto callback_type = args.is_byte_count ? IFunc::heap_bytes : IFunc::heap;
+  return create_instrumentation_call(IRB, callback_type, heap_call, args);
 }
 
 llvm::CallInst* CallbackFunctionInserter::insert_stack_instrumentation(llvm::IRBuilder<>& IRB,
