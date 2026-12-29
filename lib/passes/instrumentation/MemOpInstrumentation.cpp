@@ -103,16 +103,17 @@ InstrCount MemOpInstrumentation::instrumentHeap(const HeapArgList& heap) {
     }
 
     Value* element_count{nullptr};
+    bool use_bytes_callback{false};
 
     // auto parent_f = malloc.call->getFunction();
     // const bool omp = util::omp::isOmpContext(parent_f);
 
     const auto calculate_element_count = [&](const auto bytes) -> Value* {
       if (zero_size_type) {
-        // Unknown (forward-declared) or empty type: avoid div-by-zero and never fabricate count > 1,
-        // while keeping count == 0 for zero-byte allocations so the runtime flags them.
-        return IRB.CreateZExt(IRB.CreateICmpNE(bytes, ConstantInt::get(bytes->getType(), 0)),
-                              instrumentation_helper->getTypeFor(IType::extent));
+        // Unknown (forward-declared) or empty type at compile time: defer division to the runtime
+        // so cross-TU definitions resolve the true element count without div-by-zero.
+        use_bytes_callback = true;
+        return bytes;
       }
       if (!single_byte_type) {
         return IRB.CreateUDiv(bytes, type_size_value);
@@ -189,7 +190,8 @@ InstrCount MemOpInstrumentation::instrumentHeap(const HeapArgList& heap) {
         continue;
     }
 
-    function_instrumenter_->insert_heap_instrumentation(IRB, malloc.call, {pointer_value, element_count, typeid_value});
+    function_instrumenter_->insert_heap_instrumentation(
+        IRB, malloc.call, {pointer_value, element_count, typeid_value, use_bytes_callback});
 
     // const auto callback_id = ifunc_for_function(IFunc::heap, malloc.call);
     // auto type_id_param     = function_instrumenter->getOrRegister(typeid_value);
