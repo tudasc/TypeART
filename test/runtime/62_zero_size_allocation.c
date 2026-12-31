@@ -25,6 +25,15 @@ static void check_type(const char* label, const void* addr) {
   }
 }
 
+static void check_flags(const char* label, const void* addr) {
+  typeart_type_info info;
+  if (typeart_get_type(addr, &info) == TYPEART_OK) {
+    fprintf(stderr, "[%s] is_fwd=%d is_udef=%d is_enum=%d is_union=%d\n", label,
+            typeart_is_forward_decl(info.type_id) ? 1 : 0, typeart_is_userdefined_type(info.type_id) ? 1 : 0,
+            typeart_is_enum(info.type_id) ? 1 : 0, typeart_is_union(info.type_id) ? 1 : 0);
+  }
+}
+
 int main(void) {
   volatile size_t zero_n = 0;
 
@@ -51,6 +60,7 @@ int main(void) {
   // CHECK: [begin-fwd-16]
   // CHECK-NOT: Zero-size allocation
   // CHECK: [fwd-16] OK count=1
+  // CHECK: [fwd-16-flags] is_fwd=1 is_udef=1 is_enum=0 is_union=0
   // CHECK: [fwd-16-plus-1] ERR TYPEART_UNKNOWN_ADDRESS
   // CHECK: [fwd-16-plus-16] ERR TYPEART_UNKNOWN_ADDRESS
   // CHECK: [untracked-above-fwd] ERR TYPEART_UNKNOWN_ADDRESS
@@ -59,6 +69,7 @@ int main(void) {
   fprintf(stderr, "[begin-fwd-16]\n");
   struct Fwd* f16 = malloc(16);
   check_type("fwd-16", f16);
+  check_flags("fwd-16-flags", f16);
   check_type("fwd-16-plus-1", (const char*)f16 + 1);
   check_type("fwd-16-plus-16", (const char*)f16 + 16);
   void* untracked_local = NULL;

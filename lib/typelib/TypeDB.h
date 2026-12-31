@@ -95,6 +95,8 @@ class TypeDB final : public TypeDatabase {
 
   bool isEnum(int type_id) const override;
 
+  bool isForwardDecl(int type_id) const override;
+
   const std::string& getTypeName(int type_id) const override;
 
   const StructTypeInfo* getStructInfo(int type_id) const override;
@@ -105,6 +107,8 @@ class TypeDB final : public TypeDatabase {
   const std::vector<StructTypeInfo>& getStructList() const override;
 
  private:
+  [[nodiscard]] bool hasStructFlag(int type_id, StructTypeFlag mask) const;
+
   builtins::BuiltInQuery builtins;
   std::vector<StructTypeInfo> struct_info_vec;
   std::unordered_map<int, int> typeid_to_list_index;

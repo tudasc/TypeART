@@ -455,7 +455,7 @@ class DimetaTypeManager final : public TypeIDGenerator {
     const auto existing_id      = fetch_id(name_or_typedef);
     if (existing_id) {
       const auto* struct_info = typeDB->getStructInfo(existing_id.value());
-      if (struct_info->flag == StructTypeFlag::FWD_DECL) {
+      if (has_flag(struct_info->flag, StructTypeFlag::FWD_DECL)) {
         is_forward_declaration = true;
       } else {
         return existing_id.value();
@@ -483,7 +483,7 @@ class DimetaTypeManager final : public TypeIDGenerator {
       } else {
         // Forward-declared enum without baseType in DWARF (e.g. `enum class Opaque : short;`
         // with extent=2, or C `enum CFwd;` with extent=0).
-        struct_info.flag        = q.is_forward_decl ? StructTypeFlag::FWD_DECL : StructTypeFlag::ENUM;
+        struct_info.flag = q.is_forward_decl ? (StructTypeFlag::ENUM | StructTypeFlag::FWD_DECL) : StructTypeFlag::ENUM;
         struct_info.extent      = compound.extent;
         struct_info.num_members = 0;
       }
@@ -493,15 +493,9 @@ class DimetaTypeManager final : public TypeIDGenerator {
       structMap.insert({struct_info.name, id});
       return id;
     }
-    if (q.is_forward_decl) {
-      struct_info.flag = StructTypeFlag::FWD_DECL;
-    } else {
-      if (q.type.type == CompoundType::Tag::kUnion) {
-        struct_info.flag = StructTypeFlag::UNION;
-      } else {
-        struct_info.flag = StructTypeFlag::USER_DEFINED;
-      }
-    }
+    const StructTypeFlag base_flag =
+        (q.type.type == CompoundType::Tag::kUnion) ? StructTypeFlag::UNION : StructTypeFlag::USER_DEFINED;
+    struct_info.flag = q.is_forward_decl ? (base_flag | StructTypeFlag::FWD_DECL) : base_flag;
 
     struct_info.extent = compound.extent;
 

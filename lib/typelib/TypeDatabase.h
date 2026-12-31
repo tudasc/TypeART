@@ -24,6 +24,18 @@ namespace typeart {
 
 enum class StructTypeFlag : int { USER_DEFINED = 1, LLVM_VECTOR = 2, FWD_DECL = 4, UNION = 8, BUILTIN = 16, ENUM = 32 };
 
+constexpr StructTypeFlag operator|(StructTypeFlag lhs, StructTypeFlag rhs) noexcept {
+  return static_cast<StructTypeFlag>(static_cast<int>(lhs) | static_cast<int>(rhs));
+}
+
+constexpr StructTypeFlag operator&(StructTypeFlag lhs, StructTypeFlag rhs) noexcept {
+  return static_cast<StructTypeFlag>(static_cast<int>(lhs) & static_cast<int>(rhs));
+}
+
+constexpr bool has_flag(StructTypeFlag value, StructTypeFlag flag) noexcept {
+  return (static_cast<int>(value) & static_cast<int>(flag)) != 0;
+}
+
 struct StructTypeInfo {
   int type_id;
   std::string name;
@@ -60,6 +72,8 @@ class TypeDatabase {
   [[nodiscard]] virtual bool isUnion(int type_id) const = 0;
 
   [[nodiscard]] virtual bool isEnum(int type_id) const = 0;
+
+  [[nodiscard]] virtual bool isForwardDecl(int type_id) const = 0;
 
   [[nodiscard]] virtual const std::string& getTypeName(int type_id) const = 0;
 

@@ -93,10 +93,10 @@ int main(void) {
   typeart_status s0 = typeart_get_type(&arr[0], &info0);
   typeart_status s1 = typeart_get_type(&arr[1], &info1);
   typeart_status sd = typeart_get_type(&arr[2].d, &infod);
-  // CHECK: [malloc-arr] s0=0 same_id=1 count0=4 s1=0 count1=3 sd=0 is_double=1 countd=1
-  fprintf(stderr, "[malloc-arr] s0=%d same_id=%d count0=%zu s1=%d count1=%zu sd=%d is_double=%d countd=%zu\n", (int)s0,
-          info0.type_id == local_fwd_info.type_id ? 1 : 0, info0.count, (int)s1, info1.count, (int)sd,
-          infod.type_id == TYPEART_FLOAT_64 ? 1 : 0, infod.count);
+  // CHECK: [malloc-arr] s0=0 same_id=1 is_fwd=0 count0=4 s1=0 count1=3 sd=0 is_double=1 countd=1
+  fprintf(stderr, "[malloc-arr] s0=%d same_id=%d is_fwd=%d count0=%zu s1=%d count1=%zu sd=%d is_double=%d countd=%zu\n",
+          (int)s0, info0.type_id == local_fwd_info.type_id ? 1 : 0, typeart_is_forward_decl(info0.type_id) ? 1 : 0,
+          info0.count, (int)s1, info1.count, (int)sd, infod.type_id == TYPEART_FLOAT_64 ? 1 : 0, infod.count);
 
   // 2. realloc(arr, 6 * sizeof(struct Fwd)) from TU1
   arr = alloc_fwd_realloc(arr, 6 * sizeof(struct Fwd));

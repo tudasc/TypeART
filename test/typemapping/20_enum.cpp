@@ -111,7 +111,7 @@ void foo(void) {
 // CHECK-NEXT: offsets:         [  ]
 // CHECK-NEXT: types:           [  ]
 // CHECK-NEXT: sizes:           [  ]
-// CHECK-NEXT: flags:           4
+// CHECK-NEXT: flags:           36
 
 // CHECK:      name:            _ZTS10WithOpaque
 // CHECK-NEXT: extent:          8

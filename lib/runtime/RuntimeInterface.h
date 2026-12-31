@@ -242,6 +242,22 @@ TYPEART_EXPORT typeart_status typeart_free_source_location(typeart_source_locati
 TYPEART_EXPORT typeart_status typeart_resolve_type_id(int type_id, typeart_struct_layout* struct_layout);
 
 /**
+ * Resolves the underlying built-in type ID of a (defined) enum type.
+ *
+ * \param[in] type_id The enum type ID.
+ * \param[out] underlying_type_id The underlying built-in type ID (e.g., TYPEART_INT_32), or TYPEART_UNKNOWN_TYPE on
+ *                                failure.
+ *
+ * \return One of the following status codes:
+ *  - TYPEART_OK: Success.
+ *  - TYPEART_INVALID_ID: type_id is not registered / not valid.
+ *  - TYPEART_WRONG_KIND: type_id is valid but does not correspond to an enum type.
+ *  - TYPEART_ERROR: underlying_type_id is NULL, or the enum is an incomplete forward declaration whose underlying type
+ *                   is unknown.
+ */
+TYPEART_EXPORT typeart_status typeart_resolve_enum_type(int type_id, int* underlying_type_id);
+
+/**
  * Returns the name of the type corresponding to the given type ID.
  * This can be used for debugging and error messages.
  *
@@ -312,6 +328,14 @@ TYPEART_EXPORT bool typeart_is_union(int type_id);
  * \return true, false
  */
 TYPEART_EXPORT bool typeart_is_enum(int type_id);
+
+/**
+ * Returns true if the type ID is a forward-declared (incomplete) type
+ *
+ * \param[in] type_id The type ID.
+ * \return true, false
+ */
+TYPEART_EXPORT bool typeart_is_forward_decl(int type_id);
 
 /**
  * Returns true if the type ID is a LLVM SIMD vector type

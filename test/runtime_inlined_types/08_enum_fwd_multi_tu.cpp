@@ -78,11 +78,13 @@ int main() {
   typeart_status arr_status = typeart_get_type(arr, &arr_info);
   typeart_struct_layout arr_layout{};
   typeart_resolve_type_id(arr_info.type_id, &arr_layout);
-  // CHECK: [tu1-arr] status=0 same_id=1 is_enum=1 count=4 size=2 num_members=1 member0=12
-  std::fprintf(stderr, "[tu1-arr] status=%d same_id=%d is_enum=%d count=%zu size=%zu num_members=%zu member0=%d\n",
+  // CHECK: [tu1-arr] status=0 same_id=1 is_enum=1 is_fwd=0 count=4 size=2 num_members=1 member0=12
+  std::fprintf(stderr,
+               "[tu1-arr] status=%d same_id=%d is_enum=%d is_fwd=%d count=%zu size=%zu num_members=%zu member0=%d\n",
                static_cast<int>(arr_status), arr_info.type_id == local_info.type_id ? 1 : 0,
-               typeart_is_enum(arr_info.type_id) ? 1 : 0, arr_info.count, typeart_get_type_size(arr_info.type_id),
-               arr_layout.num_members, arr_layout.num_members > 0 ? arr_layout.member_types[0] : -1);
+               typeart_is_enum(arr_info.type_id) ? 1 : 0, typeart_is_forward_decl(arr_info.type_id) ? 1 : 0,
+               arr_info.count, typeart_get_type_size(arr_info.type_id), arr_layout.num_members,
+               arr_layout.num_members > 0 ? arr_layout.member_types[0] : -1);
   free_opaque_array(arr);
 
   Holder* h = alloc_holder();

@@ -426,6 +426,29 @@ typeart_status typeart_resolve_type_id(int type_id, typeart_struct_layout* struc
   return typeart::detail::query_struct_layout(type_id, struct_layout);
 }
 
+typeart_status typeart_resolve_enum_type(int type_id, int* underlying_type_id) {
+  typeart::RTGuard guard;
+  if (underlying_type_id == nullptr) {
+    return TYPEART_ERROR;
+  }
+  const auto& db = typeart::RuntimeSystem::get().database();
+  if (!db.isValid(type_id)) {
+    *underlying_type_id = TYPEART_UNKNOWN_TYPE;
+    return TYPEART_INVALID_ID;
+  }
+  if (!db.isEnum(type_id)) {
+    *underlying_type_id = TYPEART_UNKNOWN_TYPE;
+    return TYPEART_WRONG_KIND;
+  }
+  const auto* struct_info = db.getStructInfo(type_id);
+  if (struct_info == nullptr || struct_info->num_members == 0) {
+    *underlying_type_id = TYPEART_UNKNOWN_TYPE;
+    return TYPEART_ERROR;
+  }
+  *underlying_type_id = struct_info->member_types[0];
+  return TYPEART_OK;
+}
+
 typeart_status typeart_get_return_address(const void* addr, const void** return_addr) {
   typeart::RTGuard guard;
   if (return_addr == nullptr) {
@@ -549,6 +572,11 @@ bool typeart_is_union(int type_id) {
 bool typeart_is_enum(int type_id) {
   typeart::RTGuard guard;
   return typeart::RuntimeSystem::get().database().isEnum(type_id);
+}
+
+bool typeart_is_forward_decl(int type_id) {
+  typeart::RTGuard guard;
+  return typeart::RuntimeSystem::get().database().isForwardDecl(type_id);
 }
 
 size_t typeart_get_type_size(int type_id) {
