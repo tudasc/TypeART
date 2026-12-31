@@ -149,7 +149,8 @@ TYPEART_EXPORT typeart_status typeart_get_containing_type(const typeart_type_inf
 /**
  * Determines the subtype at the given offset w.r.t. a base address and a corresponding containing type.
  * Note that if the subtype is itself a struct, you may have to call this function again.
- * If it returns with *subTypeOffset == 0, the address has been fully resolved.
+ * If it returns with *subtype_byte_offset == 0, the address has been fully resolved.
+ * On success, `(const char*)subtype_info->address + *subtype_byte_offset == (const char*)base_addr + offset`.
  *
  * Code example:
  * {
@@ -167,7 +168,7 @@ TYPEART_EXPORT typeart_status typeart_get_containing_type(const typeart_type_inf
  *                                &subtype_count);
  *   returns:
  *   -> subtype_id: 5 (TYPEART_FLOAT)
- *   -> subtype_base_addr: &data[1].c[0]
+ *   -> subtype_base_addr: &data[1].c[1]
  *   -> subtype_byte_offset: 0
  *   -> subtype_count: 1 (length of member float[2] at offset 20)
  * }

@@ -133,7 +133,7 @@ TypeResolution::TypeArtStatus TypeResolution::getSubTypeInfo(const void* baseAdd
   }
 
   *subType         = memberType;
-  *subTypeBaseAddr = detail::add_byte_offset(baseAddr, baseOffset);
+  *subTypeBaseAddr = detail::add_byte_offset(baseAddr, offset - newOffset);
   *subTypeOffset   = newOffset;
   *subTypeCount    = containerInfo.count[memberIndex] - offsetInTypeSize;
 
