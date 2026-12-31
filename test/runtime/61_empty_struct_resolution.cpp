@@ -4,6 +4,7 @@
 #include "RuntimeInterface.h"
 #include "util.h"
 
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 
@@ -40,6 +41,17 @@ int main() {
   check_addr("wrapper-empty-base", &w->empty);
   // CHECK: [wrapper-empty-plus4] TYPEART_BAD_ALIGNMENT
   check_addr("wrapper-empty-plus4", reinterpret_cast<const char*>(&w->empty) + 4);
+  {
+    typeart_type_info w_info;
+    typeart_get_type(w, &w_info);
+    typeart_struct_layout w_layout{};
+    typeart_resolve_type_id(w_info.type_id, &w_layout);
+    typeart_base_type_info sub{};
+    size_t sub_off            = 99;
+    typeart_status sub_status = typeart_get_subtype(&w_layout, w, offsetof(Wrapper, empty) + 4, &sub, &sub_off);
+    // CHECK: [wrapper-empty-plus4-subtype] TYPEART_BAD_ALIGNMENT
+    std::fprintf(stderr, "[wrapper-empty-plus4-subtype] %s\n", err_code_to_string(sub_status));
+  }
   std::free(w);
 
   return 0;

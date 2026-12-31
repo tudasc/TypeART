@@ -115,9 +115,13 @@ TypeResolution::TypeArtStatus TypeResolution::getSubTypeInfo(const void* baseAdd
   const size_t offsetInTypeSize = internalOffset / typeSize;
   const size_t newOffset        = internalOffset % typeSize;
 
-  // If newOffset != 0, the subtype cannot be atomic, i.e. must be a struct
+  // If newOffset != 0, the subtype cannot be atomic, an enum, or a memberless type
   if (newOffset != 0) {
-    if (type_database.isReservedType(memberType)) {
+    if (type_database.isReservedType(memberType) || type_database.isEnum(memberType)) {
+      return TYPEART_BAD_ALIGNMENT;
+    }
+    const auto* subStruct = type_database.getStructInfo(memberType);
+    if (subStruct == nullptr || subStruct->num_members == 0) {
       return TYPEART_BAD_ALIGNMENT;
     }
   }

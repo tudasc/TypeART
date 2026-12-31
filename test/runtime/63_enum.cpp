@@ -18,6 +18,11 @@ struct WithOpaque {
   int x;
 };
 
+struct WithEnum {
+  Color c;
+  int x;
+};
+
 static void check_defined_enum(const char* label, const void* addr, int expected_underlying) {
   typeart_type_info info;
   typeart_status status = typeart_get_type(addr, &info);
@@ -119,6 +124,24 @@ int main() {
 
   typeart_type_info w_info;
   typeart_get_type(&w, &w_info);
+  typeart_struct_layout w_layout{};
+  typeart_resolve_type_id(w_info.type_id, &w_layout);
+  typeart_base_type_info w_sub{};
+  size_t w_sub_off         = 99;
+  typeart_status w_mid_sub = typeart_get_subtype(&w_layout, &w, 1, &w_sub, &w_sub_off);
+  // CHECK: [with-opaque-mid-subtype] status=TYPEART_BAD_ALIGNMENT
+  std::fprintf(stderr, "[with-opaque-mid-subtype] status=%s\n", err_code_to_string(w_mid_sub));
+
+  WithEnum we{};
+  typeart_type_info we_info;
+  typeart_get_type(&we, &we_info);
+  typeart_struct_layout we_layout{};
+  typeart_resolve_type_id(we_info.type_id, &we_layout);
+  typeart_base_type_info we_sub{};
+  size_t we_sub_off         = 99;
+  typeart_status we_mid_sub = typeart_get_subtype(&we_layout, &we, 1, &we_sub, &we_sub_off);
+  // CHECK: [with-enum-mid-subtype] status=TYPEART_BAD_ALIGNMENT
+  std::fprintf(stderr, "[with-enum-mid-subtype] status=%s\n", err_code_to_string(we_mid_sub));
   int dummy_underlying      = -1;
   // clang-format off
   // CHECK: [resolve-enum-errors] null=TYPEART_ERROR builtin=TYPEART_WRONG_KIND/0 struct=TYPEART_WRONG_KIND/0 invalid=TYPEART_INVALID_ID/0
