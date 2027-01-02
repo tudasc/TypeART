@@ -347,7 +347,7 @@ void MemOpVisitor::visitFreeLike(llvm::CallBase& ci, MemOpKind k) {
     }
   }
 
-  auto gep              = dyn_cast<GetElementPtrInst>(ci.getArgOperand(0));
+  auto* gep             = kind == MemOpKind::DeleteLike ? dyn_cast<GetElementPtrInst>(ci.getArgOperand(0)) : nullptr;
   auto array_cookie_gep = gep != nullptr ? std::optional<llvm::GetElementPtrInst*>{gep} : std::nullopt;
   frees.emplace_back(FreeData{&ci, array_cookie_gep, kind, isa<InvokeInst>(ci)});
 }

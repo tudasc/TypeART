@@ -138,10 +138,11 @@ FreeArgList MemOpArgCollector::collectFree(const FreeDataList& frees) {
     Value* free_arg{nullptr};
     switch (fdata.kind) {
       case MemOpKind::DeleteLike:
-        [[fallthrough]];
-      case MemOpKind::FreeLike:
         free_arg =
             fdata.array_cookie_gep ? fdata.array_cookie_gep.value()->getPointerOperand() : free_call->getOperand(0);
+        break;
+      case MemOpKind::FreeLike:
+        free_arg = free_call->getOperand(0);
         break;
       default:
         LOG_ERROR("Unknown free kind. Not instrumenting. " << util::dump(*free_call));

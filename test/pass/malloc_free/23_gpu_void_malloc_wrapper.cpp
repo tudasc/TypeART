@@ -208,6 +208,15 @@ extern "C" void alloc_and_free_direct(Pool* pool, Stream* stream) {
   cudaFreeAsync_ptsz(cuda_async, stream);
 }
 
+// Offset pointers passed to C/GPU free must not be treated as C++ array-cookie GEPs.
+// CHECK-LABEL: define {{.*}}@free_offset_pointer(
+// CHECK: getelementptr
+// CHECK: call {{.*}}i32 @hipHostFree({{(ptr|i8\*)}} {{.*}}[[PTR:%[0-9a-z_.]+]])
+// CHECK: call void @__typeart_free_gpu({{(ptr|i8\*)}} [[PTR]])
+extern "C" int free_offset_pointer(float* interior) {
+  return hipHostFree(interior - 1);
+}
+
 #ifdef TAKE_ADDRESS
 auto hip_allocator = &hipHostMalloc<void>;
 #endif
