@@ -41,11 +41,14 @@ enum class MemOpKind : uint16_t {
   DeleteLike         = 1 << 6,            // delete (cpp) memory
   CudaMallocLike     = 1 << 7,            // cuda out-parameter allocation
   HipMallocLike      = 1 << 8,            // hip out-parameter allocation
+  MpiMallocLike      = 1 << 9,            // MPI out-parameter allocation
+  MpiFreeLike        = 1 << 10,           // MPI deallocation with status result
   MallocOrCallocLike = MallocLike | CallocLike | AlignedAllocLike,
   AllocLike          = MallocOrCallocLike,
   AnyAlloc           = AllocLike | ReallocLike,
-  AnyFree            = FreeLike | DeleteLike,
-  GpuMallocLike      = CudaMallocLike | HipMallocLike
+  AnyFree            = FreeLike | DeleteLike | MpiFreeLike,
+  GpuMallocLike      = CudaMallocLike | HipMallocLike,
+  OutParamMallocLike = GpuMallocLike | MpiMallocLike
 };
 
 inline bool is_kind(MemOpKind kind, MemOpKind mask) {
@@ -93,6 +96,7 @@ struct MemOps {
       {"calloc", MemOpKind::CallocLike},
       {"realloc", MemOpKind::ReallocLike},
       {"aligned_alloc", MemOpKind::AlignedAllocLike},
+      {"MPI_Alloc_mem", MemOpKind::MpiMallocLike},
       {"_Znwm", MemOpKind::NewLike},                                 /*new(unsigned long)*/
       {"_Znwj", MemOpKind::NewLike},                                 /*new(unsigned int)*/
       {"_Znam", MemOpKind::NewLike},                                 /*new[](unsigned long)*/
@@ -125,6 +129,7 @@ struct MemOps {
 
   const llvm::StringMap<MemOpKind> dealloc_map{
       {"free", MemOpKind::FreeLike},
+      {"MPI_Free_mem", MemOpKind::MpiFreeLike},
       {"_ZdlPv", MemOpKind::DeleteLike},                              /*delete(void*)*/
       {"_ZdaPv", MemOpKind::DeleteLike},                              /*delete[](void*)*/
       {"_ZdlPvj", MemOpKind::DeleteLike},                             /*delete(void*, uint)*/

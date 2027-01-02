@@ -17,6 +17,8 @@ MUST \[[MU13](#ref-must-2013)\], a dynamic MPI correctness checker, detects issu
 
 MUST intercepts MPI calls for analysis but cannot deduce the *effective* type of `void*` buffers in MPI APIs. TypeART addresses this by tracking memory allocations relevant to MPI communication in user code, allowing MUST to validate type compatibility between MPI buffers and declared datatypes.
 
+TypeART's heap instrumentation tracks buffers created by `MPI_Alloc_mem` and removes them from tracking when `MPI_Free_mem` succeeds.
+
 #### Type checking for MPI calls
 
 To demonstrate the utility of TypeART, consider the following code:

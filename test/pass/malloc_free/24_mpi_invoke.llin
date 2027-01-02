@@ -1,0 +1,48 @@
+; RUN: cat %s | %apply-typeart -verify-each -S | %filecheck %s
+; UNSUPPORTED: llvm-14
+
+declare i32 @MPI_Alloc_mem(i32, ptr, ptr)
+declare i32 @MPI_Free_mem(ptr)
+declare i32 @__gxx_personality_v0(...)
+
+; There is no debug metadata, so the allocation is tracked as bytes.
+; CHECK-LABEL: define void @alloc(
+; CHECK: [[RET:%[^ ]+]] = invoke i32 @MPI_Alloc_mem(i32 %size, ptr null, ptr %slot)
+; CHECK-NEXT: to label %[[EDGE:[^ ]+]] unwind label %unwind
+; CHECK: [[EDGE]]:
+; CHECK: [[OK:%[^ ]+]] = icmp eq i32 [[RET]], 0
+; CHECK-NEXT: br i1 [[OK]], label %[[SUCCESS:[^,]+]], label
+; CHECK: [[SUCCESS]]:
+; CHECK-NEXT: [[PTR:%[^ ]+]] = load ptr, ptr %slot
+; CHECK: call void @__typeart_alloc(ptr [[PTR]], i32 3, i64 {{%[^)]+}})
+define void @alloc(i1 %skip, i32 %size, ptr %slot) personality ptr @__gxx_personality_v0 {
+entry:
+  br i1 %skip, label %done, label %call
+call:
+  %ret = invoke i32 @MPI_Alloc_mem(i32 %size, ptr null, ptr %slot) to label %done unwind label %unwind
+done:
+  ret void
+unwind:
+  %error = landingpad { ptr, i32 } cleanup
+  resume { ptr, i32 } %error
+}
+
+; CHECK-LABEL: define void @release(
+; CHECK: [[FRET:%[^ ]+]] = invoke i32 @MPI_Free_mem(ptr %base)
+; CHECK-NEXT: to label %[[FEDGE:[^ ]+]] unwind label %unwind
+; CHECK: [[FEDGE]]:
+; CHECK: [[FOK:%[^ ]+]] = icmp eq i32 [[FRET]], 0
+; CHECK-NEXT: br i1 [[FOK]], label %[[FSUCCESS:[^,]+]], label
+; CHECK: [[FSUCCESS]]:
+; CHECK-NEXT: call void @__typeart_free(ptr %base)
+define void @release(i1 %skip, ptr %base) personality ptr @__gxx_personality_v0 {
+entry:
+  br i1 %skip, label %done, label %call
+call:
+  %ret = invoke i32 @MPI_Free_mem(ptr %base) to label %done unwind label %unwind
+done:
+  ret void
+unwind:
+  %error = landingpad { ptr, i32 } cleanup
+  resume { ptr, i32 } %error
+}

@@ -51,7 +51,11 @@ HeapArgList MemOpArgCollector::collectHeap(const MallocDataList& mallocs) {
     ArgMap arg_map;
     const auto malloc_call = mdata.call;
 
-    const auto [type_id, num_elements] = type_m->getOrRegisterType(mdata);
+    auto [type_id, num_elements] = type_m->getOrRegisterType(mdata);
+
+    if (mdata.kind == MemOpKind::MpiMallocLike && type_id == TYPEART_UNKNOWN_TYPE) {
+      type_id = TYPEART_VOID;
+    }
 
     if (type_id == TYPEART_UNKNOWN_TYPE) {
       LOG_DEBUG("Target type of casted allocation is unknown. Not instrumenting. " << util::dump(*malloc_call));
@@ -95,6 +99,10 @@ HeapArgList MemOpArgCollector::collectHeap(const MallocDataList& mallocs) {
       case MemOpKind::AlignedAllocLike:
         byte_count = malloc_call->getArgOperand(1);
         break;
+      case MemOpKind::MpiMallocLike:
+        byte_count = malloc_call->getArgOperand(0);
+        pointer    = malloc_call->getArgOperand(2);
+        break;
       case MemOpKind::CudaMallocLike:
         [[fallthrough]];
       case MemOpKind::HipMallocLike:
@@ -133,6 +141,9 @@ FreeArgList MemOpArgCollector::collectFree(const FreeDataList& frees) {
 
     Value* free_arg{nullptr};
     switch (fdata.kind) {
+      case MemOpKind::MpiFreeLike:
+        free_arg = free_call->getArgOperand(0);
+        break;
       case MemOpKind::DeleteLike:
         [[fallthrough]];
       case MemOpKind::FreeLike:

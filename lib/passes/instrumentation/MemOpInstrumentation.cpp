@@ -56,6 +56,22 @@ using namespace llvm;
 
 namespace typeart {
 
+namespace {
+Instruction* mpi_return_insert_point(CallBase* call) {
+  if (auto* invoke = dyn_cast<InvokeInst>(call)) {
+    auto* normal_edge = SplitEdge(invoke->getParent(), invoke->getNormalDest());
+    return &*normal_edge->getFirstInsertionPt();
+  }
+  return call->getNextNode();
+}
+
+void insert_on_success(IRBuilder<>& builder, Instruction* call, Instruction* insert_before) {
+  auto* success   = builder.CreateICmpEQ(call, ConstantInt::get(call->getType(), 0));
+  auto* then_term = SplitBlockAndInsertIfThen(success, insert_before, false);
+  builder.SetInsertPoint(then_term);
+}
+}  // namespace
+
 MemOpInstrumentation::MemOpInstrumentation(const config::Configuration& typeart_conf, TAFunctionQuery* fquery,
                                            InstrumentationHelper& instr,
                                            std::unique_ptr<InstrumentationInserter> function_instrumenter)
@@ -73,14 +89,16 @@ InstrCount MemOpInstrumentation::instrumentHeap(const HeapArgList& heap) {
   for (const auto& [malloc, args] : heap) {
     auto kind = malloc.kind;
     Instruction* malloc_call{nullptr};
-    if (is_kind(malloc.kind, MemOpKind::GpuMallocLike)) {
+    if (is_kind(kind, MemOpKind::OutParamMallocLike)) {
       malloc_call = llvm::cast<Instruction>(malloc.call);
     } else {
       malloc_call = args.get_as<llvm::Instruction>(ArgMap::ID::pointer);
     }
 
     Instruction* insertBefore = malloc_call->getNextNode();
-    if (malloc.array_cookie) {
+    if (kind == MemOpKind::MpiMallocLike) {
+      insertBefore = mpi_return_insert_point(malloc.call);
+    } else if (malloc.array_cookie) {
       insertBefore = malloc.array_cookie.value().array_ptr_gep->getNextNode();
     } else {
       if (malloc.is_invoke) {
@@ -167,10 +185,10 @@ InstrCount MemOpInstrumentation::instrumentHeap(const HeapArgList& heap) {
       }
       case MemOpKind::CudaMallocLike:
         [[fallthrough]];
-      case MemOpKind::HipMallocLike: {
-        auto* is_success = IRB.CreateICmpEQ(malloc_call, llvm::ConstantInt::get(malloc_call->getType(), 0));
-        auto* then_term  = llvm::SplitBlockAndInsertIfThen(is_success, insertBefore, false);
-        IRB.SetInsertPoint(then_term);
+      case MemOpKind::HipMallocLike:
+        [[fallthrough]];
+      case MemOpKind::MpiMallocLike: {
+        insert_on_success(IRB, malloc_call, insertBefore);
 
         auto* runtime_ptr_type = instrumentation_helper->getTypeFor(IType::ptr);
 #if LLVM_VERSION_MAJOR >= 15
@@ -181,7 +199,14 @@ InstrCount MemOpInstrumentation::instrumentHeap(const HeapArgList& heap) {
         auto* loaded_ptr        = IRB.CreateLoad(runtime_ptr_type, pointer_slot);
 #endif
         pointer_value = IRB.CreateBitOrPointerCast(loaded_ptr, instrumentation_helper->getTypeFor(IType::ptr));
-        auto bytes    = args.get_value(ArgMap::ID::byte_count);
+        auto* bytes   = args.get_value(ArgMap::ID::byte_count);
+        if (kind == MemOpKind::MpiMallocLike) {
+          bytes = IRB.CreateZExtOrTrunc(bytes, type_size_value->getType());
+          // A successful zero-byte MPI allocation can return a null pointer.
+          auto* nonnull   = IRB.CreateIsNotNull(pointer_value);
+          auto* then_term = SplitBlockAndInsertIfThen(nonnull, &*IRB.GetInsertPoint(), false);
+          IRB.SetInsertPoint(then_term);
+        }
         element_count = calculate_element_count(bytes);
         break;
       }
@@ -210,13 +235,17 @@ InstrCount MemOpInstrumentation::instrumentFree(const FreeArgList& frees) {
     const bool is_invoke = fdata.is_invoke;
 
     Instruction* insertBefore = free_call->getNextNode();
-    if (is_invoke) {
+    if (fdata.kind == MemOpKind::MpiFreeLike) {
+      insertBefore = mpi_return_insert_point(free_call);
+    } else if (is_invoke) {
       auto* inv    = dyn_cast<InvokeInst>(free_call);
       insertBefore = &(*inv->getNormalDest()->getFirstInsertionPt());
     }
 
     Value* free_arg{nullptr};
     switch (fdata.kind) {
+      case MemOpKind::MpiFreeLike:
+        [[fallthrough]];
       case MemOpKind::DeleteLike:
         [[fallthrough]];
       case MemOpKind::FreeLike:
@@ -228,6 +257,9 @@ InstrCount MemOpInstrumentation::instrumentFree(const FreeArgList& frees) {
     }
 
     IRBuilder<> IRB(insertBefore);
+    if (fdata.kind == MemOpKind::MpiFreeLike) {
+      insert_on_success(IRB, free_call, insertBefore);
+    }
 
     function_instrumenter_->insert_free_instrumentation(IRB, fdata.call, free_arg);
 

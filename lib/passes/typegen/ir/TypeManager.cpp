@@ -275,8 +275,18 @@ int TypeManager::getOrRegisterStruct(llvm::StructType* type, const llvm::DataLay
 }
 
 TypeIdentifier TypeManager::getOrRegisterType(const MallocData& mdata) {
-  auto malloc_call            = mdata.call;
-  const llvm::DataLayout& dl  = malloc_call->getModule()->getDataLayout();
+  auto malloc_call           = mdata.call;
+  const llvm::DataLayout& dl = malloc_call->getModule()->getDataLayout();
+  if (mdata.kind == MemOpKind::MpiMallocLike) {
+    auto* slot = malloc_call->getArgOperand(2)->stripPointerCasts();
+    if (auto pointer_type = tu::getPointerElementType(slot->getType())) {
+      if (auto element_type = tu::getPointerElementType(*pointer_type)) {
+        return {getOrRegisterType(*element_type, dl), 0};
+      }
+    }
+    return {TYPEART_VOID, 0};
+  }
+
   BitCastInst* primaryBitcast = mdata.primary;
   llvm::Type* allocation_type = nullptr;
 

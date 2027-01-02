@@ -235,6 +235,10 @@ std::pair<MallocGeps, MallocBcasts> collectRelevantMallocUsers(llvm::CallBase& c
   auto geps   = MallocGeps{};
   auto bcasts = MallocBcasts{};
 
+  if (kind == MemOpKind::MpiMallocLike) {
+    return {geps, bcasts};
+  }
+
   if (is_kind(kind, MemOpKind::GpuMallocLike)) {
     if (auto bitcast = gpu::bitcast_for(call_inst, kind); bitcast.has_value()) {
       bcasts.insert(*bitcast);
@@ -362,7 +366,7 @@ void MemOpVisitor::visitFreeLike(llvm::CallBase& ci, MemOpKind k) {
     }
   }
 
-  auto gep              = dyn_cast<GetElementPtrInst>(ci.getArgOperand(0));
+  auto gep              = kind == MemOpKind::MpiFreeLike ? nullptr : dyn_cast<GetElementPtrInst>(ci.getArgOperand(0));
   auto array_cookie_gep = gep != nullptr ? std::optional<llvm::GetElementPtrInst*>{gep} : std::nullopt;
   frees.emplace_back(FreeData{&ci, array_cookie_gep, kind, isa<InvokeInst>(ci)});
 }
