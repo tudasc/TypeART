@@ -1,0 +1,12 @@
+; RUN: %apply-typeart -S %s | %filecheck %s --implicit-check-not=__typeart
+; REQUIRES: hip && amdgpu-versioned-triple
+
+target triple = "amdgpu10.31-amd-amdhsa"
+
+; CHECK-LABEL: define void @example()
+; CHECK-NEXT: entry:
+; CHECK-NEXT: ret void
+define void @example() {
+entry:
+  ret void
+}

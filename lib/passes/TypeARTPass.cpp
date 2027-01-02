@@ -103,7 +103,11 @@ std::optional<std::string> get_configuration_file_path() {
   return {};
 }
 
+#if LLVM_VERSION_MAJOR >= 24
+class TypeArtPass : public llvm::RequiredPassInfoMixin<TypeArtPass> {
+#else
 class TypeArtPass : public llvm::PassInfoMixin<TypeArtPass> {
+#endif
   std::optional<config::TypeARTConfigOptions> pass_opts{std::nullopt};
   std::unique_ptr<config::Configuration> pass_config;
 
@@ -400,18 +404,25 @@ class LegacyTypeArtPass : public llvm::ModulePass {
 };
 
 bool LegacyTypeArtPass::doInitialization(llvm::Module& m) {
+  if (gpu::is_device_module(m)) {
+    LOG_DEBUG("Skipping GPU device module: " << m.getName());
+    return false;
+  }
   return pass_impl_.doInitialization(m);
 }
 
 bool LegacyTypeArtPass::runOnModule(llvm::Module& module) {
-  bool changed{false};
-  changed |= pass_impl_.runOnModule(module);
-  return changed;
+  if (gpu::is_device_module(module)) {
+    return false;
+  }
+  return pass_impl_.runOnModule(module);
 }
 
-bool LegacyTypeArtPass::doFinalization(llvm::Module&) {
+bool LegacyTypeArtPass::doFinalization(llvm::Module& m) {
+  if (gpu::is_device_module(m)) {
+    return false;
+  }
   return pass_impl_.doFinalization();
-  ;
 }
 
 }  // namespace typeart::pass
