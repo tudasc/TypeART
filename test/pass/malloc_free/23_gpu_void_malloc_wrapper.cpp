@@ -98,7 +98,9 @@ static inline int cudaMallocAsync(void** ptr, std::size_t size, Pool* pool, Stre
 // FALLBACK: ret void
 // FALLBACK-LABEL: define internal {{.*}}hipHostMallocIvE
 // FALLBACK: call {{.*}}i32 @hipHostMalloc(
+// FALLBACK-NOT: ret i32
 // FALLBACK: call void @__typeart_alloc_gpu(
+// FALLBACK: ret i32
 extern "C" void alloc_with_hip() {
   double* buffer = nullptr;
   hipHostMalloc(reinterpret_cast<void**>(&buffer), 16 * sizeof(double));

@@ -93,6 +93,10 @@ void MemOpVisitor::visitCallBase(llvm::CallBase& cb) {
   if (!collect_heap || !callee) {
     return;
   }
+  if (const auto* ci = dyn_cast<CallInst>(&cb); ci && ci->isMustTailCall()) {
+    LOG_WARNING("Skipping musttail memory call: " << cb);
+    return;
+  }
 
   const auto kind = mem_operations.kind(callee->getName());
   if (kind && is_kind(*kind, MemOpKind::AnyAlloc)) {
