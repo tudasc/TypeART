@@ -127,10 +127,10 @@ const CallInst* forwarded_gpu_allocation(const Function& wrapper, MemOpKind kind
     return nullptr;
   }
 
-  const auto* returned = dyn_cast<ReturnInst>(wrapper.front().getTerminator());
+  const auto* returned   = dyn_cast<ReturnInst>(wrapper.front().getTerminator());
   const auto* allocation = returned == nullptr ? nullptr : dyn_cast_or_null<CallInst>(returned->getReturnValue());
-  const auto* callee = allocation == nullptr ? nullptr : allocation->getCalledFunction();
-  const bool hip = kind == MemOpKind::HipMallocLike;
+  const auto* callee     = allocation == nullptr ? nullptr : allocation->getCalledFunction();
+  const bool hip         = kind == MemOpKind::HipMallocLike;
   if (callee == nullptr || callee->getName() != (hip ? "hipHostMalloc" : "cudaMalloc") ||
       wrapper.arg_size() != (hip ? 3 : 2) || allocation->arg_size() != wrapper.arg_size() ||
       !allocation->getType()->isIntegerTy() || !wrapper.getArg(0)->getType()->isPointerTy() ||

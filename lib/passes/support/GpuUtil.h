@@ -74,7 +74,7 @@ inline std::optional<MemOpKind> void_malloc_wrapper_kind(llvm::StringRef symbol)
   }
 
   const std::unique_ptr<char, decltype(&std::free)> function_name(demangler.getFunctionName(nullptr, nullptr),
-                                                                &std::free);
+                                                                  &std::free);
   if (!function_name) {
     return {};
   }

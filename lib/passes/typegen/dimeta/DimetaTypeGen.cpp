@@ -548,11 +548,11 @@ class DimetaTypeManager final : public TypeIDGenerator {
       // LOG_DEBUG(*type)
       const MemOps mem_operations;
       const auto* callee = call->getCalledFunction();
-      const auto kind = callee != nullptr ? mem_operations.allocKind(callee->getName()) : std::nullopt;
-      const dimeta::CallBaseTypeConfig config{
-          gpu_allocation && !kind ? dimeta::CallBaseTypeConfig::Dataflow::kArgumentBackward
-                                  : dimeta::CallBaseTypeConfig::Dataflow::kAuto,
-          0, 0};
+      const auto kind    = callee != nullptr ? mem_operations.allocKind(callee->getName()) : std::nullopt;
+      const dimeta::CallBaseTypeConfig config{gpu_allocation && !kind
+                                                  ? dimeta::CallBaseTypeConfig::Dataflow::kArgumentBackward
+                                                  : dimeta::CallBaseTypeConfig::Dataflow::kAuto,
+                                              0, 0};
       auto val = dimeta::located_type_for(call, config);
 
       if (val) {

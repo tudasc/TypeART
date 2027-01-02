@@ -2,7 +2,8 @@
 // RUN: %clang-cpp -O0 -g -S -emit-llvm -o - %s | env TYPEART_GPU=1 %apply-typeart -S 2>&1 | %filecheck %s
 // RUN: %cpp-to-llvm %s | env TYPEART_GPU=0 %apply-typeart -S 2>&1 | %filecheck %s --check-prefix=DISABLED
 // RUN: %cpp-to-llvm -DCHANGE_SIZE %s | env TYPEART_GPU=1 %apply-typeart -S 2>&1 | %filecheck %s --check-prefix=FALLBACK
-// RUN: %cpp-to-llvm -DTAKE_ADDRESS %s | env TYPEART_GPU=1 %apply-typeart -S 2>&1 | %filecheck %s --check-prefix=FALLBACK
+// RUN: %cpp-to-llvm -DTAKE_ADDRESS %s | env TYPEART_GPU=1 %apply-typeart -S 2>&1 | \
+// RUN:   %filecheck %s --check-prefix=FALLBACK
 // REQUIRES: dimeta
 
 #include <cstddef>
