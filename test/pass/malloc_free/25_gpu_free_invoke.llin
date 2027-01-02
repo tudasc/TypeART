@@ -1,0 +1,34 @@
+; RUN: cat %s | env TYPEART_GPU=1 %apply-typeart -S | %filecheck %s --implicit-check-not='call void @__typeart_free_gpu'
+
+declare i32 @hipHostFree(i8*)
+declare i32 @__gxx_personality_v0(...)
+
+; CHECK-LABEL: define i32 @free_on_one_path(
+; CHECK: %status = invoke i32 @hipHostFree({{ptr|i8\*}} %buffer)
+; CHECK-NEXT: to label %[[NORMAL:[0-9a-z_.]+]] unwind label %unwind
+; CHECK: {{^}}[[NORMAL]]:
+; CHECK-NEXT: [[SUCCESS:%[0-9a-z_.]+]] = icmp eq i32 %status, 0
+; CHECK-NEXT: br i1 [[SUCCESS]], label %[[THEN:[0-9a-z_.]+]], label %[[CONT:[0-9a-z_.]+]]
+; CHECK: {{^}}[[THEN]]:
+; CHECK-NEXT: call void @__typeart_free_gpu({{ptr|i8\*}} %buffer)
+; CHECK-NEXT: br label %[[CONT]]
+; CHECK: {{^}}[[CONT]]:
+; CHECK-NEXT: br label %join
+; CHECK: join:
+; CHECK-NEXT: %result = phi i32 [ %status, %[[CONT]] ], [ -1, %entry ]
+define i32 @free_on_one_path(i1 %should_free, i8* %buffer) personality i32 (...)* @__gxx_personality_v0 {
+entry:
+  br i1 %should_free, label %release, label %join
+
+release:
+  %status = invoke i32 @hipHostFree(i8* %buffer)
+      to label %join unwind label %unwind
+
+join:
+  %result = phi i32 [ %status, %release ], [ -1, %entry ]
+  ret i32 %result
+
+unwind:
+  %exception = landingpad { i8*, i32 } cleanup
+  resume { i8*, i32 } %exception
+}

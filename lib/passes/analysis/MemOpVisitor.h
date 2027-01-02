@@ -13,6 +13,7 @@
 #ifndef TYPEART_MEMOPVISITOR_H
 #define TYPEART_MEMOPVISITOR_H
 
+#include "GpuMemOpHandler.h"
 #include "MemOpData.h"
 #include "configuration/Configuration.h"
 
@@ -21,7 +22,6 @@
 namespace llvm {
 class AllocaInst;
 class CallBase;
-class Module;
 class InstrinsicInst;
 class Function;
 }  // namespace llvm
@@ -29,7 +29,6 @@ class Function;
 namespace typeart::analysis {
 
 struct MemOpVisitor : public llvm::InstVisitor<MemOpVisitor> {
-  GlobalDataList globals;
   MallocDataList mallocs;
   FreeDataList frees;
   AllocaDataList allocas;
@@ -37,6 +36,8 @@ struct MemOpVisitor : public llvm::InstVisitor<MemOpVisitor> {
 
  private:
   MemOps mem_operations{};
+  GpuMemOpHandler gpu_handler{};
+
   bool collect_allocas;
   bool collect_heap;
   bool collect_gpu;
@@ -47,7 +48,6 @@ struct MemOpVisitor : public llvm::InstVisitor<MemOpVisitor> {
   MemOpVisitor(bool stack, bool heap);
   MemOpVisitor(bool stack, bool heap, bool gpu);
   void collect(llvm::Function& function);
-  void collectGlobals(llvm::Module& module);
   void clear();
 
   void visitCallBase(llvm::CallBase& cb);

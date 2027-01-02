@@ -14,7 +14,6 @@
 #include "Dimeta.h"
 #include "DimetaData.h"
 #include "analysis/MemOpData.h"
-#include "support/GpuUtil.h"
 #include "support/Logger.h"
 #include "typegen/TypeGenerator.h"
 #include "typelib/TypeDatabase.h"
@@ -28,9 +27,11 @@
 #include <cstdint>
 #include <iterator>
 #include <llvm/ADT/STLExtras.h>
+#include <llvm/IR/Argument.h>
 #include <llvm/IR/GlobalVariable.h>
 #include <llvm/IR/InstrTypes.h>
 #include <llvm/IR/Instructions.h>
+#include <llvm/IR/Operator.h>
 #include <llvm/Support/Casting.h>
 #include <memory>
 #include <string>
@@ -99,9 +100,8 @@ auto apply_function(const Type& type, Func&& handle_qualified_type) {
 }  // namespace detail
 
 namespace workaround {
-namespace detail {
-void remove_pointer_level_impl(dimeta::LocatedType& val) {
-  const auto remove_pointer_level = [](auto& qual) {
+void remove_pointer_level(dimeta::LocatedType& val) {
+  const auto remove_pointer_qualifier = [](auto& qual) {
     auto pointer_like_iter = llvm::find_if(qual, [](auto qualifier) {
       switch (qualifier) {
         case dimeta::Qualifier::kPtr:
@@ -118,9 +118,8 @@ void remove_pointer_level_impl(dimeta::LocatedType& val) {
       qual.erase(pointer_like_iter);
     }
   };
-  std::visit([&](auto&& qualified_type) { remove_pointer_level(qualified_type.qual); }, val.type);
+  std::visit([&](auto&& qualified_type) { remove_pointer_qualifier(qualified_type.qual); }, val.type);
 }
-}  // namespace detail
 
 void remove_pointer_level(const llvm::AllocaInst* alloc, dimeta::LocatedType& val) {
   // If the alloca instruction is not a pointer, but the located_type has a pointer-like qualifier, we remove it.
@@ -130,14 +129,31 @@ void remove_pointer_level(const llvm::AllocaInst* alloc, dimeta::LocatedType& va
   // this will cause MPI handle arrays (typedef "ptr to opaque struct") to be considered a pointer
   if (!alloc->getAllocatedType()->isPointerTy() && !alloc->getAllocatedType()->isArrayTy()) {
     LOG_DEBUG("Alloca is not a pointer type: " << *alloc->getAllocatedType())
-    detail::remove_pointer_level_impl(val);
+    remove_pointer_level(val);
   }
 }
 
-void remove_pointer_level(const llvm::CallBase* call, dimeta::LocatedType& val) {
-  // If the call base is a templated cudaMalloc<...> call, current we need to remove a single pointer level to correct
-  // determine the allocated type
-  detail::remove_pointer_level_impl(val);
+// Dimeta's backward query returns the type of the storage expression passed as arg 0:
+// - Indirect (returns float**, needs one pointer level removed):
+//     float** out;              -> alloc((void**)out)
+//     float** arr;              -> alloc((void**)&arr[i])
+// - Direct (returns float*, already at the target pointer level):
+//     float* p;                 -> alloc((void**)&p)
+//     struct S { float* p; } s; -> alloc((void**)&s.p)
+//     float* fixed_arr[4];      -> alloc((void**)&fixed_arr[i])
+// TODO: Handle pointer-level adjustment directly in llvm-dimeta's kArgumentBackward path.
+bool is_indirect_output(const llvm::Value* output) {
+  while (true) {
+    if (llvm::isa<llvm::BitCastOperator, llvm::AddrSpaceCastOperator>(output)) {
+      output = llvm::cast<llvm::Operator>(output)->getOperand(0);
+    } else if (const auto* gep = llvm::dyn_cast<llvm::GEPOperator>(output);
+               gep && gep->getSourceElementType()->isPointerTy()) {
+      output = gep->getPointerOperand();
+    } else {
+      break;
+    }
+  }
+  return llvm::isa<llvm::LoadInst, llvm::Argument, llvm::CallBase>(output);
 }
 
 }  // namespace workaround
@@ -544,27 +560,7 @@ class DimetaTypeManager final : public TypeIDGenerator {
   }
 
   [[nodiscard]] TypeIdentifier getOrRegisterTypeValue(llvm::Value* type) {
-    if (auto call = llvm::dyn_cast<llvm::CallBase>(type)) {
-      // LOG_DEBUG(*type)
-      auto val = dimeta::located_type_for(call);
-
-      if (val) {
-        LOG_DEBUG("Registering malloc-like")
-
-        const auto function_name = val->location.function;
-        MemOps mem_operations;
-        auto kind = call->getCalledFunction() != nullptr ? mem_operations.kind(call->getCalledFunction()->getName())
-                                                         : std::nullopt;
-
-        if (kind && is_kind(kind.value(), MemOpKind::GpuMallocLike) &&
-            gpu::is_templated_malloc_like(function_name, kind.value())) {
-          LOG_DEBUG("Workaround for pointer level of call base " << function_name)
-          workaround::remove_pointer_level(call, val.value());
-        }
-
-        return {getOrRegister(val->type, true), array_size(val->type)};
-      }
-    } else if (auto* alloc = llvm::dyn_cast<llvm::AllocaInst>(type)) {
+    if (auto* alloc = llvm::dyn_cast<llvm::AllocaInst>(type)) {
       LOG_DEBUG("Alloca found")
       auto val = dimeta::located_type_for(alloc);
       if (val) {
@@ -606,8 +602,20 @@ class DimetaTypeManager final : public TypeIDGenerator {
   }
 
   TypeIdentifier getOrRegisterType(const MallocData& data) override {
-    // LOG_INFO("Start register malloc-like \"" << *data.call << "\"")
-    return getOrRegisterTypeValue(data.call);
+    const bool gpu_allocation = is_kind(data.kind, MemOpKind::GpuMallocLike);
+    // TypeART knows which calls write to argument 0, including names absent from dimeta's allocator registry.
+    using Dataflow            = dimeta::CallBaseTypeConfig::Dataflow;
+    const dimeta::CallBaseTypeConfig config{gpu_allocation ? Dataflow::kArgumentBackward : Dataflow::kAuto};
+    auto val = dimeta::located_type_for(data.call, config);
+    if (!val) {
+      return {TYPEART_UNKNOWN_TYPE, 0};
+    }
+
+    if (gpu_allocation && workaround::is_indirect_output(data.call->getArgOperand(0))) {
+      workaround::remove_pointer_level(*val);
+    }
+    LOG_DEBUG("Registering malloc-like")
+    return {getOrRegister(val->type, true), array_size(val->type)};
   }
 
   TypeIdentifier getOrRegisterType(const AllocaData& data) override {

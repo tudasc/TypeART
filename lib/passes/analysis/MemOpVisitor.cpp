@@ -58,6 +58,7 @@ MemOpVisitor::MemOpVisitor(const config::Configuration& config)
     : MemOpVisitor(config[config::ConfigStdArgs::stack], config[config::ConfigStdArgs::heap],
                    config[config::ConfigStdArgs::gpu]) {
 }
+
 MemOpVisitor::MemOpVisitor(bool stack, bool heap) : MemOpVisitor(stack, heap, true) {
 }
 
@@ -87,39 +88,27 @@ void MemOpVisitor::collect(llvm::Function& function) {
   }
 }
 
-void MemOpVisitor::collectGlobals(Module& module) {
-  for (auto& g : module.globals()) {
-    globals.emplace_back(GlobalData{&g});
-  }
-}
-
 void MemOpVisitor::visitCallBase(llvm::CallBase& cb) {
-  if (!collect_heap) {
+  const auto* callee = cb.getCalledFunction();
+  if (!collect_heap || !callee) {
     return;
   }
-  const auto* called_function = cb.getCalledFunction();
-  if (!collect_gpu && called_function != nullptr && gpu::is_gpu_function(*called_function)) {
+  if (const auto* ci = dyn_cast<CallInst>(&cb); ci && ci->isMustTailCall()) {
+    LOG_WARNING("Skipping musttail memory call: " << cb);
     return;
   }
-  const auto isInSet = [&](const auto& fMap) -> std::optional<MemOpKind> {
-    if (called_function == nullptr) {
-      // TODO handle calls through, e.g., function pointers? - seems infeasible
-      // LOG_INFO("Encountered indirect call, skipping.");
-      return {};
-    }
-    const auto name = called_function->getName().str();
 
-    const auto res = fMap.find(name);
-    if (res != fMap.end()) {
-      return {(*res).second};
+  const auto kind = mem_operations.kind(callee->getName());
+  if (kind && is_kind(*kind, MemOpKind::AnyAlloc)) {
+    visitMallocLike(cb, *kind);
+  } else if (kind && is_kind(*kind, MemOpKind::AnyFree)) {
+    if (collect_gpu || !gpu::is_gpu_function(*callee)) {
+      visitFreeLike(cb, *kind);
     }
-    return {};
-  };
-
-  if (auto alloc_val = isInSet(mem_operations.allocs())) {
-    visitMallocLike(cb, alloc_val.value());
-  } else if (auto dealloc_val = isInSet(mem_operations.deallocs())) {
-    visitFreeLike(cb, dealloc_val.value());
+  } else if (collect_gpu) {
+    if (const auto allocation = gpu_handler.allocationKind(cb, mem_operations)) {
+      visitMallocLike(cb, *allocation);
+    }
   }
 }
 
@@ -362,7 +351,7 @@ void MemOpVisitor::visitFreeLike(llvm::CallBase& ci, MemOpKind k) {
     }
   }
 
-  auto gep              = dyn_cast<GetElementPtrInst>(ci.getArgOperand(0));
+  auto* gep             = kind == MemOpKind::DeleteLike ? dyn_cast<GetElementPtrInst>(ci.getArgOperand(0)) : nullptr;
   auto array_cookie_gep = gep != nullptr ? std::optional<llvm::GetElementPtrInst*>{gep} : std::nullopt;
   frees.emplace_back(FreeData{&ci, array_cookie_gep, kind, isa<InvokeInst>(ci)});
 }

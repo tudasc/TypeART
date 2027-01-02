@@ -51,11 +51,15 @@ HeapArgList MemOpArgCollector::collectHeap(const MallocDataList& mallocs) {
     ArgMap arg_map;
     const auto malloc_call = mdata.call;
 
-    const auto [type_id, num_elements] = type_m->getOrRegisterType(mdata);
+    auto [type_id, num_elements] = type_m->getOrRegisterType(mdata);
 
     if (type_id == TYPEART_UNKNOWN_TYPE) {
-      LOG_DEBUG("Target type of casted allocation is unknown. Not instrumenting. " << util::dump(*malloc_call));
-      continue;
+      if (!is_kind(mdata.kind, MemOpKind::GpuMallocLike)) {
+        LOG_DEBUG("Target type of casted allocation is unknown. Not instrumenting. " << util::dump(*malloc_call));
+        continue;
+      }
+      // An output such as &buffer for extern float* buffer may lack debug metadata. Track the allocation in bytes.
+      type_id = TYPEART_VOID;
     }
 
     auto type_size = type_m->getTypeDatabase().getTypeSize(type_id);
@@ -134,10 +138,11 @@ FreeArgList MemOpArgCollector::collectFree(const FreeDataList& frees) {
     Value* free_arg{nullptr};
     switch (fdata.kind) {
       case MemOpKind::DeleteLike:
-        [[fallthrough]];
-      case MemOpKind::FreeLike:
         free_arg =
             fdata.array_cookie_gep ? fdata.array_cookie_gep.value()->getPointerOperand() : free_call->getOperand(0);
+        break;
+      case MemOpKind::FreeLike:
+        free_arg = free_call->getOperand(0);
         break;
       default:
         LOG_ERROR("Unknown free kind. Not instrumenting. " << util::dump(*free_call));

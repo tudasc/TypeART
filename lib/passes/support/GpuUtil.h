@@ -39,26 +39,6 @@ inline std::optional<llvm::BitCastInst*> bitcast_for(const llvm::CallBase& cb, M
   return std::nullopt;
 }
 
-inline bool is_templated_malloc_like(llvm::StringRef name, MemOpKind kind) {
-  if (kind == MemOpKind::CudaMallocLike) {
-    return cuda::is_templated_malloc_like(name);
-  }
-  if (kind == MemOpKind::HipMallocLike) {
-    return hip::is_templated_malloc_like(name);
-  }
-  return false;
-}
-
-inline bool is_templated_malloc_like(const llvm::Function& function, MemOpKind kind) {
-  if (kind == MemOpKind::CudaMallocLike) {
-    return cuda::is_templated_malloc_like(function);
-  }
-  if (kind == MemOpKind::HipMallocLike) {
-    return hip::is_templated_malloc_like(function);
-  }
-  return false;
-}
-
 inline bool is_gpu_function(const llvm::Function& function) {
   return cuda::is_cuda_function(function) || hip::is_hip_function(function);
 }

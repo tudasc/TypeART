@@ -24,10 +24,12 @@
 #include "llvm/Support/raw_ostream.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <llvm/ADT/StringRef.h>
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/Value.h>
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -119,12 +121,13 @@ template <typename String>
 inline std::string demangle(String&& s) {
   std::string name = std::string{s};
 #if LLVM_VERSION_MAJOR < 15
-  auto demangle = llvm::itaniumDemangle(name.data(), nullptr, nullptr, nullptr);
+  std::unique_ptr<char, decltype(&std::free)> demangled(llvm::itaniumDemangle(name.data(), nullptr, nullptr, nullptr),
+                                                        &std::free);
 #else
-  auto demangle = llvm::itaniumDemangle(name.data(), false);
+  std::unique_ptr<char, decltype(&std::free)> demangled(llvm::itaniumDemangle(name.data(), false), &std::free);
 #endif
-  if (demangle && !std::string(demangle).empty()) {
-    return {demangle};
+  if (demangled && demangled.get()[0] != '\0') {
+    return {demangled.get()};
   }
   return name;
 }
