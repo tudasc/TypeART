@@ -289,28 +289,7 @@ run(llvm::Module& m, llvm::ModuleAnalysisManager&) {
 }
 
 bool runOnModule(llvm::Module& m) {
-  llvm::DenseSet<const llvm::Constant*> tor_funcs;
-  {
-    const auto collect_funcs = [&tor_funcs](const auto* constant) -> bool {
-      if (llvm::isa<llvm::Function>(constant)) {
-        tor_funcs.insert(constant);
-      }
-      return false;
-    };
-
-    util::for_each_cdtor("llvm.global_ctors", m, collect_funcs);
-    util::for_each_cdtor("llvm.global_dtors", m, collect_funcs);
-  }
-
-  const auto should_instrument = [&tor_funcs](const llvm::Function& f) {
-    if (tor_funcs.contains(&f)) {
-      LOG_DEBUG("Function is in LLVM global ctor or dtor " << f.getName())
-      return false;
-    }
-    return isInstrumentable(f);
-  };
-
-  meminst_finder->runOnModule(m, should_instrument);
+  meminst_finder->runOnModule(m);
   const bool instrument_global = configuration()[config::ConfigStdArgs::global];
   bool globals_were_instrumented{false};
   if (instrument_global) {
@@ -324,8 +303,22 @@ bool runOnModule(llvm::Module& m) {
     }
   }
 
+  llvm::DenseSet<const llvm::Constant*> tor_funcs;
+  {
+    const auto collect_funcs = [&tor_funcs](const auto* constant) -> bool {
+      if (llvm::isa<llvm::Function>(constant)) {
+        tor_funcs.insert(constant);
+      }
+      return false;
+    };
+
+    util::for_each_cdtor("llvm.global_ctors", m, collect_funcs);
+    util::for_each_cdtor("llvm.global_dtors", m, collect_funcs);
+  }
+
   const auto instrumented_function = llvm::count_if(m.functions(), [&](auto& f) {
-                                       if (!should_instrument(f)) {
+                                       if (tor_funcs.contains(&f)) {
+                                         LOG_DEBUG("Function is in LLVM global ctor or dtor " << f.getName())
                                          return false;
                                        }
                                        return runOnFunc(f);
@@ -333,7 +326,7 @@ bool runOnModule(llvm::Module& m) {
   return instrumented_function || globals_were_instrumented;
 }
 
-static bool isInstrumentable(const llvm::Function& f) {
+bool runOnFunc(llvm::Function& f) {
   using namespace typeart;
 
   if (f.isDeclaration() || util::starts_with_any_of(f.getName(), "__typeart", "typeart", "__sanitizer", "__tysan")) {
@@ -344,10 +337,6 @@ static bool isInstrumentable(const llvm::Function& f) {
     return false;
   }
 
-  return true;
-}
-
-bool runOnFunc(llvm::Function& f) {
   if (!meminst_finder->hasFunctionData(f)) {
     LOG_WARNING("No allocation data could be retrieved for function: " << f.getName());
     return false;

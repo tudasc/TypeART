@@ -13,7 +13,6 @@
 #ifndef TYPEART_MEMOPDATA_H
 #define TYPEART_MEMOPDATA_H
 
-#include "llvm/ADT/STLFunctionalExtras.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringMap.h"
@@ -22,7 +21,6 @@
 
 namespace llvm {
 class CallBase;
-class Function;
 class BitCastInst;
 class AllocaInst;
 class GlobalVariable;
@@ -33,8 +31,6 @@ class IntrinsicInst;
 }  // namespace llvm
 
 namespace typeart {
-using FunctionPredicate = llvm::function_ref<bool(const llvm::Function&)>;
-
 enum class MemOpKind : uint16_t {
   NewLike            = 1 << 0,            // allocates, never null
   MallocLike         = 1 << 1 | NewLike,  // allocates, maybe null

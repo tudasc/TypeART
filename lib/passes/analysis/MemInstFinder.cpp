@@ -159,7 +159,7 @@ class MemInstFinderPass : public MemInstFinder {
 
  public:
   explicit MemInstFinderPass(const MemInstFinderConfig&);
-  bool runOnModule(llvm::Module&, FunctionPredicate should_instrument) override;
+  bool runOnModule(llvm::Module&) override;
   [[nodiscard]] bool hasFunctionData(const llvm::Function&) const override;
   [[nodiscard]] const FunctionData& getFunctionData(const llvm::Function&) const override;
   const GlobalDataList& getModuleGlobals() const override;
@@ -174,7 +174,7 @@ class MemInstFinderPass : public MemInstFinder {
 MemInstFinderPass::MemInstFinderPass(const MemInstFinderConfig& conf_) : filter(conf_), config(conf_) {
 }
 
-bool MemInstFinderPass::runOnModule(Module& module, FunctionPredicate should_instrument) {
+bool MemInstFinderPass::runOnModule(Module& module) {
   globals.clear();
   for (auto& global : module.globals()) {
     globals.push_back(GlobalData{&global});
@@ -260,8 +260,8 @@ bool MemInstFinderPass::runOnModule(Module& module, FunctionPredicate should_ins
     NumFilteredGlobals += NumCallFilteredGlobals;
   }
 
-  // Keep the wrapper cache and the borrowed eligibility predicate scoped to this module.
-  MemOpVisitor visitor(config, should_instrument);
+  // Scope the visitor (and its GPU wrapper cache) to this module.
+  MemOpVisitor visitor(config);
   return llvm::count_if(module.functions(), [&](auto& function) { return runOnFunction(function, visitor); }) > 0;
 }
 

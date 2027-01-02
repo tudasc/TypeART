@@ -51,11 +51,19 @@ namespace typeart::analysis {
 
 using namespace llvm;
 
-MemOpVisitor::MemOpVisitor(const config::Configuration& config, FunctionPredicate should_instrument)
-    : gpu_handler(should_instrument),
-      collect_allocas(config[config::ConfigStdArgs::stack]),
-      collect_heap(config[config::ConfigStdArgs::heap]),
-      collect_gpu(config[config::ConfigStdArgs::gpu]) {
+MemOpVisitor::MemOpVisitor() : MemOpVisitor(true, true) {
+}
+
+MemOpVisitor::MemOpVisitor(const config::Configuration& config)
+    : MemOpVisitor(config[config::ConfigStdArgs::stack], config[config::ConfigStdArgs::heap],
+                   config[config::ConfigStdArgs::gpu]) {
+}
+
+MemOpVisitor::MemOpVisitor(bool stack, bool heap) : MemOpVisitor(stack, heap, true) {
+}
+
+MemOpVisitor::MemOpVisitor(bool stack, bool heap, bool gpu)
+    : collect_allocas(stack), collect_heap(heap), collect_gpu(gpu) {
 }
 
 void MemOpVisitor::collect(llvm::Function& function) {
@@ -93,7 +101,7 @@ void MemOpVisitor::visitCallBase(llvm::CallBase& cb) {
     if (collect_gpu || !gpu::is_gpu_function(*callee)) {
       visitFreeLike(cb, *kind);
     }
-  } else if (collect_gpu && (kind || callee->hasLocalLinkage())) {
+  } else if (collect_gpu) {
     if (const auto allocation = gpu_handler.allocationKind(cb, mem_operations)) {
       visitMallocLike(cb, *allocation);
     }

@@ -10,10 +10,13 @@
 // SPDX-License-Identifier: BSD-3-Clause
 //
 
-// RUN: %cpp-to-llvm %s | env TYPEART_GPU=1 %apply-typeart -S 2>&1 | %filecheck %s
-// RUN: %clang-cpp -O0 -g -S -emit-llvm -o - %s | env TYPEART_GPU=1 %apply-typeart -S 2>&1 | %filecheck %s
-// RUN: %cpp-to-llvm %s | %opt -passes=mem2reg | env TYPEART_GPU=1 %apply-typeart -S 2>&1 | %filecheck %s
+// clang-format off
+// RUN: %cpp-to-llvm %s | env TYPEART_GPU=1 %apply-typeart -S 2>&1 | \
+// RUN:   %filecheck %s --implicit-check-not='call void @__typeart_alloc'
+// RUN: %cpp-to-llvm %s | %opt -passes=mem2reg | env TYPEART_GPU=1 %apply-typeart -S 2>&1 | \
+// RUN:   %filecheck %s --implicit-check-not='call void @__typeart_alloc'
 // REQUIRES: dimeta
+// clang-format on
 
 #include <cstddef>
 
@@ -25,13 +28,13 @@ static inline int hipHostMalloc(T** pointer, std::size_t size, unsigned flags = 
   return hipHostMalloc(reinterpret_cast<void**>(pointer), size, flags);
 }
 
+struct Holder {
+  float* buf;
+};
+
 // CHECK-LABEL: define {{.*}}@alloc_through_output(
 // CHECK: call {{.*}}i32 @{{.*}}hipHostMallocIvE
 // CHECK: call void @__typeart_alloc_gpu({{.*}}, i32 23, i64 13)
-// CHECK-LABEL: define internal {{.*}}hipHostMallocIvE
-// CHECK: call {{.*}}i32 @hipHostMalloc(
-// CHECK-NOT: @__typeart_alloc_gpu(
-// CHECK: ret i32
 extern "C" int alloc_through_output(float** out) {
   return hipHostMalloc(reinterpret_cast<void**>(out), 13 * sizeof(float));
 }
@@ -43,21 +46,26 @@ extern "C" int alloc_through_pointer_output(float*** out) {
   return hipHostMalloc(reinterpret_cast<void**>(out), 15 * sizeof(float*));
 }
 
-static float** get_output() {
-  static float* buffer;
-  return &buffer;
+// CHECK-LABEL: define {{.*}}@alloc_indexed_output(
+// CHECK: call {{.*}}i32 @hipHostAlloc(
+// CHECK: call void @__typeart_alloc_gpu({{.*}}, i32 23, i64 10)
+extern "C" int alloc_indexed_output(float** bufs, int i) {
+  return hipHostAlloc(reinterpret_cast<void**>(&bufs[i]), 10 * sizeof(float), 0);
 }
 
-// CHECK-LABEL: define {{.*}}@alloc_returned_output(
-// CHECK: call void @__typeart_alloc_gpu({{.*}}, i32 23, i64 15)
-extern "C" int alloc_returned_output() {
-  return hipHostMalloc(reinterpret_cast<void**>(get_output()), 15 * sizeof(float));
+// CHECK-LABEL: define {{.*}}@alloc_struct_field(
+// CHECK: call {{.*}}i32 @hipHostAlloc(
+// CHECK: call void @__typeart_alloc_gpu({{.*}}, i32 23, i64 9)
+extern "C" int alloc_struct_field(Holder* holder) {
+  return hipHostAlloc(reinterpret_cast<void**>(&holder->buf), 9 * sizeof(float), 0);
 }
 
-// CHECK-LABEL: define {{.*}}@alloc_selected_output(
-// CHECK: call void @__typeart_alloc_gpu({{.*}}, i32 23, i64 15)
-extern "C" int alloc_selected_output(bool flag, float** a, float** b) {
-  return hipHostMalloc(reinterpret_cast<void**>(flag ? a : b), 15 * sizeof(float));
+// CHECK-LABEL: define {{.*}}@alloc_fixed_array_slot(
+// CHECK: call {{.*}}i32 @hipHostAlloc(
+// CHECK: call void @__typeart_alloc_gpu({{.*}}, i32 23, i64 8)
+extern "C" int alloc_fixed_array_slot(int i) {
+  float* slots[4] = {};
+  return hipHostAlloc(reinterpret_cast<void**>(&slots[i]), 8 * sizeof(float), 0);
 }
 
 // CHECK-LABEL: define {{.*}}@alloc_unknown_output(

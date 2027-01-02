@@ -133,26 +133,27 @@ void remove_pointer_level(const llvm::AllocaInst* alloc, dimeta::LocatedType& va
   }
 }
 
-// Dimeta sees float** in alloc(out) for float** out, and float* in alloc(&p) for float* p.
-// Only the former needs an extra pointer removed. Keep addresses of fields and array slots intact.
+// Dimeta's backward query returns the type of the storage expression passed as arg 0:
+// - Indirect (returns float**, needs one pointer level removed):
+//     float** out;              -> alloc((void**)out)
+//     float** arr;              -> alloc((void**)&arr[i])
+// - Direct (returns float*, already at the target pointer level):
+//     float* p;                 -> alloc((void**)&p)
+//     struct S { float* p; } s; -> alloc((void**)&s.p)
+//     float* fixed_arr[4];      -> alloc((void**)&fixed_arr[i])
+// TODO: Handle pointer-level adjustment directly in llvm-dimeta's kArgumentBackward path.
 bool is_indirect_output(const llvm::Value* output) {
-  const auto strip_casts = [](const llvm::Value* value) {
-    while (llvm::isa<llvm::BitCastOperator, llvm::AddrSpaceCastOperator>(value)) {
-      value = llvm::cast<llvm::Operator>(value)->getOperand(0);
+  while (true) {
+    if (llvm::isa<llvm::BitCastOperator, llvm::AddrSpaceCastOperator>(output)) {
+      output = llvm::cast<llvm::Operator>(output)->getOperand(0);
+    } else if (const auto* gep = llvm::dyn_cast<llvm::GEPOperator>(output);
+               gep && gep->getSourceElementType()->isPointerTy()) {
+      output = gep->getPointerOperand();
+    } else {
+      break;
     }
-    return value;
-  };
-  const auto indirect = [&](const llvm::Value* value) {
-    return llvm::isa<llvm::LoadInst, llvm::Argument, llvm::CallBase>(strip_casts(value));
-  };
-  output = strip_casts(output);
-  if (const auto* phi = llvm::dyn_cast<llvm::PHINode>(output)) {
-    return llvm::all_of(phi->incoming_values(), indirect);
   }
-  if (const auto* select = llvm::dyn_cast<llvm::SelectInst>(output)) {
-    return indirect(select->getTrueValue()) && indirect(select->getFalseValue());
-  }
-  return indirect(output);
+  return llvm::isa<llvm::LoadInst, llvm::Argument, llvm::CallBase>(output);
 }
 
 }  // namespace workaround

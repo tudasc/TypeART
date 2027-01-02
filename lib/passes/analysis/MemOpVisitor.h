@@ -36,14 +36,17 @@ struct MemOpVisitor : public llvm::InstVisitor<MemOpVisitor> {
 
  private:
   MemOps mem_operations{};
-  GpuMemOpHandler gpu_handler;
+  GpuMemOpHandler gpu_handler{};
 
   bool collect_allocas;
   bool collect_heap;
   bool collect_gpu;
 
  public:
-  MemOpVisitor(const config::Configuration& config, FunctionPredicate should_instrument);
+  MemOpVisitor();
+  explicit MemOpVisitor(const config::Configuration& config);
+  MemOpVisitor(bool stack, bool heap);
+  MemOpVisitor(bool stack, bool heap, bool gpu);
   void collect(llvm::Function& function);
   void clear();
 

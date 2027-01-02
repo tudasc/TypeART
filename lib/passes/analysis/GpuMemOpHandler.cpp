@@ -22,6 +22,7 @@
 
 #include <cstdlib>
 #include <memory>
+#include <string>
 
 namespace typeart::analysis {
 
@@ -29,67 +30,75 @@ using namespace llvm;
 
 namespace {
 
-std::optional<const Value*> forwarded_argument(const Value* value) {
-  // CUDA writes (void**)(void*)ptr, which can leave pointer bitcasts with typed LLVM pointers.
-  while (const auto* cast = dyn_cast<BitCastInst>(value)) {
-    value = cast->getOperand(0);
-  }
-  const auto* load = dyn_cast<LoadInst>(value);
-  if (load == nullptr) {
-    return value;
-  }
-
-  // At O0, Clang forwards parameters through stack slots.
-  const auto* slot = dyn_cast<AllocaInst>(load->getPointerOperand());
-  if (slot == nullptr) {
-    return std::nullopt;
-  }
-
-  const StoreInst* argument_store = nullptr;
-  for (const auto* user : slot->users()) {
-    if (const auto* store = dyn_cast<StoreInst>(user)) {
-      if (argument_store != nullptr || !store->isSimple() || store->getPointerOperand() != slot ||
-          !store->comesBefore(load)) {
-        return std::nullopt;
-      }
-      argument_store = store;
-    } else if (const auto* slot_load = dyn_cast<LoadInst>(user); slot_load == nullptr || !slot_load->isSimple()) {
-      return std::nullopt;
-    }
-  }
-  if (!argument_store) {
-    return std::nullopt;
-  }
-  return argument_store->getValueOperand();
+bool is_lifetime_intrinsic(const Value* value) {
+  const auto* intr = dyn_cast<IntrinsicInst>(value);
+  return intr &&
+         (intr->getIntrinsicID() == Intrinsic::lifetime_start || intr->getIntrinsicID() == Intrinsic::lifetime_end);
 }
 
-bool is_gpu_wrapper_name(StringRef symbol, StringRef allocator) {
+std::optional<std::string> demangle_function_name(StringRef symbol) {
   llvm::ItaniumPartialDemangler demangler;
   const auto name = symbol.str();
   if (demangler.partialDemangle(name.c_str()) || !demangler.isFunction()) {
-    return false;
+    return std::nullopt;
   }
   const std::unique_ptr<char, decltype(&std::free)> function_name(demangler.getFunctionName(nullptr, nullptr),
                                                                   &std::free);
   if (!function_name) {
-    return false;
+    return std::nullopt;
   }
-
-  StringRef wrapper(function_name.get());
-  const bool void_template = wrapper.consume_back("<void>");
-  if (wrapper == allocator) {
-    return void_template;
-  }
-  // The pool and pinned-host overloads have a different name from their C entry point.
-  // E.g. hipMallocAsync((void**)&p, bytes, pool, stream) calls hipMallocFromPoolAsync.
-  return (allocator == "cudaHostAlloc" && wrapper == "cudaMallocHost") ||
-         (allocator == "hipMallocFromPoolAsync" && wrapper == "hipMallocAsync") ||
-         (allocator == "cudaMallocFromPoolAsync" && wrapper == "cudaMallocAsync") ||
-         (allocator == "cudaMallocFromPoolAsync_ptsz" && wrapper == "cudaMallocAsync_ptsz");
+  return std::string(function_name.get());
 }
 
-std::optional<const Function*> forwarded_callee(const Function& wrapper, FunctionPredicate should_instrument) {
-  if (wrapper.size() != 1 || wrapper.isVarArg() || wrapper.use_empty() || wrapper.arg_size() < 2 ||
+bool is_alias_wrapper(StringRef wrapper) {
+  return wrapper == "cudaMallocHost" || wrapper == "hipMallocAsync" || wrapper == "cudaMallocAsync" ||
+         wrapper == "cudaMallocAsync_ptsz";
+}
+
+bool matches_allocator_name(StringRef base, bool void_template, StringRef allocator) {
+  if (base == allocator) {
+    return void_template;
+  }
+  // Pool and pinned-host overloads have a different name from their underlying C entry point.
+  // E.g., hipMallocAsync((void**)&p, bytes, pool, stream) forwards to hipMallocFromPoolAsync.
+  return (allocator == "cudaHostAlloc" && base == "cudaMallocHost") ||
+         (allocator == "hipMallocFromPoolAsync" && base == "hipMallocAsync") ||
+         (allocator == "cudaMallocFromPoolAsync" && base == "cudaMallocAsync") ||
+         (allocator == "cudaMallocFromPoolAsync_ptsz" && base == "cudaMallocAsync_ptsz");
+}
+
+std::optional<const Value*> forwarded_argument(const Value* value) {
+  // CUDA writes (void**)(void*)ptr, which can leave pointer bitcasts with typed LLVM pointers (LLVM 14).
+  while (const auto* cast = dyn_cast<BitCastInst>(value)) {
+    value = cast->getOperand(0);
+  }
+  const auto* load = dyn_cast<LoadInst>(value);
+  if (!load) {
+    return value;
+  }
+
+  // In unoptimized IR, Clang forwards parameters through stack allocas.
+  const auto* slot = dyn_cast<AllocaInst>(load->getPointerOperand());
+  if (!slot) {
+    return std::nullopt;
+  }
+
+  const StoreInst* arg_store = nullptr;
+  for (const auto* user : slot->users()) {
+    if (const auto* store = dyn_cast<StoreInst>(user); store && store->getPointerOperand() == slot) {
+      if (arg_store) {
+        return std::nullopt;
+      }
+      arg_store = store;
+    } else if (!isa<LoadInst>(user) && !is_lifetime_intrinsic(user)) {
+      return std::nullopt;
+    }
+  }
+  return arg_store ? std::optional<const Value*>{arg_store->getValueOperand()} : std::nullopt;
+}
+
+std::optional<const Function*> forwarded_callee(const Function& wrapper) {
+  if (wrapper.size() != 1 || wrapper.use_empty() || wrapper.arg_size() < 2 ||
       !wrapper.getArg(0)->getType()->isPointerTy() || !wrapper.getArg(1)->getType()->isIntegerTy()) {
     return std::nullopt;
   }
@@ -101,20 +110,21 @@ std::optional<const Function*> forwarded_callee(const Function& wrapper, Functio
     return std::nullopt;
   }
 
-  // Make sure moving the callback across the wrapper cannot change what it observes.
-  if (!llvm::all_of(wrapper.front(), [allocation, returned](const Instruction& instruction) {
-        if (&instruction == allocation || &instruction == returned ||
-            isa<AllocaInst, BitCastInst, DbgInfoIntrinsic>(instruction)) {
-          return true;
-        }
-        if (const auto* load = dyn_cast<LoadInst>(&instruction)) {
-          return load->isSimple() && isa<AllocaInst>(load->getPointerOperand());
-        }
-        if (const auto* store = dyn_cast<StoreInst>(&instruction)) {
-          return store->isSimple() && isa<AllocaInst>(store->getPointerOperand());
-        }
-        return false;
-      })) {
+  // Ensure moving instrumentation to the call site cannot skip side effects in the wrapper.
+  const bool pure_forwarder = llvm::all_of(wrapper.front(), [allocation, returned](const Instruction& inst) {
+    if (&inst == allocation || &inst == returned || isa<AllocaInst, BitCastInst, DbgInfoIntrinsic>(inst) ||
+        is_lifetime_intrinsic(&inst)) {
+      return true;
+    }
+    if (const auto* load = dyn_cast<LoadInst>(&inst)) {
+      return isa<AllocaInst>(load->getPointerOperand());
+    }
+    if (const auto* store = dyn_cast<StoreInst>(&inst)) {
+      return isa<AllocaInst>(store->getPointerOperand());
+    }
+    return false;
+  });
+  if (!pure_forwarder) {
     return std::nullopt;
   }
 
@@ -124,13 +134,18 @@ std::optional<const Function*> forwarded_callee(const Function& wrapper, Functio
     }
   }
 
-  // One escaped or skipped use needs the callback in the wrapper for all its callers.
-  const bool all_callers_eligible = llvm::all_of(wrapper.uses(), [&](const Use& use) {
-    const auto* call = dyn_cast<CallInst>(use.getUser());
-    return call && call->isCallee(&use) && call->getCalledFunction() == &wrapper && !call->isMustTailCall() &&
-           should_instrument(*call->getFunction());
+  // One escaped use (e.g. function pointer) or musttail call keeps instrumentation inside the wrapper.
+  const bool all_direct_calls = llvm::all_of(wrapper.uses(), [](const Use& use) {
+    const auto* call = dyn_cast<CallBase>(use.getUser());
+    if (!call || !call->isCallee(&use)) {
+      return false;
+    }
+    if (const auto* call_inst = dyn_cast<CallInst>(call); call_inst && call_inst->isMustTailCall()) {
+      return false;
+    }
+    return true;
   });
-  if (!all_callers_eligible) {
+  if (!all_direct_calls) {
     return std::nullopt;
   }
   return callee;
@@ -150,7 +165,19 @@ std::optional<const Function*> GpuMemOpHandler::forwardedAllocator(const Functio
     return it->second;
   }
 
-  const auto callee = forwarded_callee(wrapper, should_instrument);
+  const auto demangled = demangle_function_name(name);
+  if (!demangled) {
+    return std::nullopt;
+  }
+  StringRef base           = *demangled;
+  const bool void_template = base.consume_back("<void>");
+  const auto base_kind     = void_template ? operations.allocKind(base) : std::nullopt;
+  const bool candidate     = is_alias_wrapper(base) || (base_kind && is_kind(*base_kind, MemOpKind::GpuMallocLike));
+  if (!candidate) {
+    return std::nullopt;
+  }
+
+  const auto callee = forwarded_callee(wrapper);
   if (!callee) {
     return std::nullopt;
   }
@@ -159,7 +186,7 @@ std::optional<const Function*> GpuMemOpHandler::forwardedAllocator(const Functio
   const auto kind = operations.allocKind((*callee)->getName());
   const auto allocator =
       kind && is_kind(*kind, MemOpKind::GpuMallocLike) ? callee : forwardedAllocator(**callee, operations);
-  if (!allocator || !is_gpu_wrapper_name(name, (*allocator)->getName())) {
+  if (!allocator || !matches_allocator_name(base, void_template, (*allocator)->getName())) {
     return std::nullopt;
   }
 

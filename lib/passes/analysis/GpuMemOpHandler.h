@@ -19,6 +19,10 @@
 
 #include <optional>
 
+namespace llvm {
+class Function;
+}  // namespace llvm
+
 namespace typeart::analysis {
 
 /// A HIP or CUDA allocation can appear at two call sites in the host IR.
@@ -38,20 +42,17 @@ namespace typeart::analysis {
 /// \endcode
 ///
 /// Only B retains the information that the 60 bytes hold 15 floats. Track B
-/// if every caller can be instrumented. Otherwise keep the callback at A.
-/// Resolve the same wrapper from either site so function order does not matter.
+/// if every use of the wrapper is a direct call or invoke. Otherwise keep the
+/// callback at A. Resolve the same wrapper from either site so function order
+/// does not matter.
 class GpuMemOpHandler {
  public:
-  explicit GpuMemOpHandler(FunctionPredicate should_instrument) : should_instrument(should_instrument) {
-  }
-
   [[nodiscard]] std::optional<MemOpKind> allocationKind(const llvm::CallBase& call, const MemOps& operations);
 
  private:
   [[nodiscard]] std::optional<const llvm::Function*> forwardedAllocator(const llvm::Function& wrapper,
                                                                         const MemOps& operations);
 
-  FunctionPredicate should_instrument;
   llvm::DenseMap<const llvm::Function*, std::optional<const llvm::Function*>> wrappers;
 };
 
