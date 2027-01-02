@@ -16,8 +16,6 @@
 // RUN: %cpp-to-llvm %s | %opt -passes=mem2reg | env TYPEART_GPU=1 %apply-typeart -S 2>&1 | \
 // RUN:   %filecheck %s --implicit-check-not='call void @__typeart_alloc'
 // RUN: %cpp-to-llvm %s | env TYPEART_GPU=0 %apply-typeart -S 2>&1 | %filecheck %s --check-prefix=DISABLED
-// RUN: %cpp-to-llvm -DCHANGE_SIZE %s | env TYPEART_GPU=1 %apply-typeart -S 2>&1 | %filecheck %s --check-prefix=FALLBACK
-// RUN: %cpp-to-llvm -DTAKE_ADDRESS %s | env TYPEART_GPU=1 %apply-typeart -S 2>&1 | %filecheck %s --check-prefix=FALLBACK
 // DISABLED-NOT: call void @__typeart_alloc
 // DISABLED-NOT: call void @__typeart_free_gpu
 // REQUIRES: dimeta
@@ -31,6 +29,8 @@ struct Guard {
   ~Guard();
 };
 
+extern "C" int hipMalloc(void**, std::size_t);
+extern "C" int hipMallocManaged(void**, std::size_t, unsigned);
 extern "C" int hipHostMalloc(void**, std::size_t, unsigned);
 extern "C" int hipHostAlloc(void**, std::size_t, unsigned);
 extern "C" int hipHostFree(void*);
@@ -47,10 +47,19 @@ extern "C" int cudaFreeAsync_ptsz(void*, Stream*);
 
 template <class T>
 static inline int hipHostMalloc(T** ptr, std::size_t size, unsigned flags = 0) {
-#ifdef CHANGE_SIZE
-  size += 8;
-#endif
   return hipHostMalloc(reinterpret_cast<void**>(ptr), size, flags);
+}
+
+// Fallback cases: non-pure body (modifies size) and escaped wrapper address.
+template <class T>
+static inline int hipMalloc(T** ptr, std::size_t size) {
+  size += 8;
+  return hipMalloc(reinterpret_cast<void**>(ptr), size);
+}
+
+template <class T>
+static inline int hipMallocManaged(T** ptr, std::size_t size, unsigned flags = 1) {
+  return hipMallocManaged(reinterpret_cast<void**>(ptr), size, flags);
 }
 
 template <class T>
@@ -92,15 +101,6 @@ static inline int cudaMallocAsync(void** ptr, std::size_t size, Pool* pool, Stre
 // CHECK: call {{.*}}i32 @hipHostFree(
 // CHECK: call void @__typeart_free_gpu(
 // CHECK: ret void
-// FALLBACK-LABEL: define {{.*}}@alloc_with_hip(
-// FALLBACK: call {{.*}}i32 @{{.*}}hipHostMallocIvE
-// FALLBACK-NOT: @__typeart_alloc_gpu(
-// FALLBACK: ret void
-// FALLBACK-LABEL: define internal {{.*}}hipHostMallocIvE
-// FALLBACK: call {{.*}}i32 @hipHostMalloc(
-// FALLBACK-NOT: ret i32
-// FALLBACK: call void @__typeart_alloc_gpu(
-// FALLBACK: ret i32
 extern "C" void alloc_with_hip() {
   double* buffer = nullptr;
   hipHostMalloc(reinterpret_cast<void**>(&buffer), 16 * sizeof(double));
@@ -219,6 +219,32 @@ extern "C" int free_offset_pointer(float* interior) {
   return hipHostFree(interior - 1);
 }
 
-#ifdef TAKE_ADDRESS
-auto hip_allocator = &hipHostMalloc<void>;
-#endif
+// Fallback: wrapper modifies size, so callback stays inside the wrapper.
+// CHECK-LABEL: define {{.*}}@alloc_fallback_modified_size(
+// CHECK: call {{.*}}i32 @{{.*}}hipMallocIvE
+// CHECK: ret i32
+// CHECK-LABEL: define internal {{.*}}hipMallocIvE
+// CHECK: call {{.*}}i32 @hipMalloc(
+// CHECK-NOT: ret i32
+// CHECK: call void @__typeart_alloc_gpu({{.*}}, i32 3, i64
+// CHECK: ret i32
+extern "C" int alloc_fallback_modified_size() {
+  double* buffer = nullptr;
+  return hipMalloc<void>(reinterpret_cast<void**>(&buffer), 16 * sizeof(double));
+}
+
+// Fallback: wrapper address escapes, so callback stays inside the wrapper.
+// CHECK-LABEL: define {{.*}}@alloc_fallback_escaped_wrapper(
+// CHECK: call {{.*}}i32 @{{.*}}hipMallocManagedIvE
+// CHECK: ret i32
+// CHECK-LABEL: define internal {{.*}}hipMallocManagedIvE
+// CHECK: call {{.*}}i32 @hipMallocManaged(
+// CHECK-NOT: ret i32
+// CHECK: call void @__typeart_alloc_gpu({{.*}}, i32 3, i64
+// CHECK: ret i32
+extern "C" int alloc_fallback_escaped_wrapper() {
+  float* buffer = nullptr;
+  return hipMallocManaged<void>(reinterpret_cast<void**>(&buffer), 12 * sizeof(float));
+}
+
+auto escaped_hip_managed = &hipMallocManaged<void>;
