@@ -288,9 +288,9 @@ struct GlobalTypeRegistrar {
   llvm::GlobalVariable* create_global(
       llvm::StringRef name, llvm::Type* type, llvm::Constant* init = nullptr,
       llvm::GlobalVariable::LinkageTypes link_type = llvm::GlobalValue::PrivateLinkage) const {
-    auto* global_struct =
-        new llvm::GlobalVariable(*module_, type, true, link_type, init, helper::create_prefixed_name(name));
-    return global_struct;
+    // The runtime ABI uses address space zero for type descriptors and their members.
+    return new llvm::GlobalVariable(*module_, type, true, link_type, init, helper::create_prefixed_name(name), nullptr,
+                                    llvm::GlobalVariable::NotThreadLocal, 0);
   }
 
   llvm::Constant* create_global_constant_string(llvm::StringRef name, llvm::StringRef payload) {
