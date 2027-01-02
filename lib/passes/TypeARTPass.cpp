@@ -175,8 +175,7 @@ class TypeArtPass : public llvm::PassInfoMixin<TypeArtPass> {
         type_id_handler->registerModule(mdata);
       }
 
-      auto arg_collector =
-          std::make_unique<MemOpArgCollector>(configuration(), typeManager.get(), instrumentation_helper);
+      auto arg_collector  = std::make_unique<MemOpArgCollector>(typeManager.get(), instrumentation_helper);
       // const bool instrument_stack_lifetime = configuration()[config::ConfigStdArgs::stack_lifetime];
       auto cb_provider    = make_callback_inserter(configuration(), std::move(type_id_handler), functions.get());
       auto mem_instrument = std::make_unique<MemOpInstrumentation>(configuration(), functions.get(),

@@ -187,7 +187,7 @@ class GlobalTypeTranslator::Impl {
       type_descriptor.member_types.emplace_back(member_id);
     }
 
-    const bool fwd_decl = type_descriptor.flag == StructTypeFlag::FWD_DECL;
+    const bool fwd_decl = has_flag(type_descriptor.flag, StructTypeFlag::FWD_DECL);
     {
       LOG_DEBUG("StructTypeInfo Dump " << (fwd_decl ? "FWD" : "") << type_descriptor.name);
       LOG_DEBUG("  Type_id: " << type_descriptor.type_id);

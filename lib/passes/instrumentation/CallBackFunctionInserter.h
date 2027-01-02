@@ -26,6 +26,7 @@ struct InstrumentationPayload {
   llvm::Value* pointer_value;
   llvm::Value* element_count;
   llvm::Value* typeid_value;
+  bool is_byte_count{false};
 };
 
 class InstrumentationInserter {

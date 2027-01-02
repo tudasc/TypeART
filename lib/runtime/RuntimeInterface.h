@@ -71,6 +71,10 @@ typedef struct typeart_source_loc_t {
  * For nested types with classes/structs, the containing type is resolved recursively, until an exact with the address
  * is found.
  * base_type_info is the outermost type and array element count at the given address.
+ * For types with a known, non-zero size, `count * typeart_get_type_size(type_id)` is the number of bytes covered by
+ * complete elements from the address to the end of the allocation or struct member. Trailing bytes that do not form a
+ * complete element are not included. For zero-size types (e.g., forward declarations), the extent is unknown.
+ * The size of `TYPEART_VOID` is 1 byte, the size of `TYPEART_VOID_POINTER` is `sizeof(void*)`.
  *
  * Code example:
  * {
@@ -91,6 +95,7 @@ typedef struct typeart_source_loc_t {
  *  - TYPEART_UNKNOWN_ADDRESS: The given address is either not allocated, or was not correctly recorded by the runtime.
  *  - TYPEART_BAD_ALIGNMENT: The given address does not line up with the start of the atomic type at that location.
  *  - TYPEART_INVALID_ID: Encountered unregistered ID during lookup.
+ *  - TYPEART_ERROR: type_info is NULL.
  */
 TYPEART_EXPORT typeart_status typeart_get_type(const void* addr, typeart_type_info* type_info);
 
@@ -135,6 +140,8 @@ TYPEART_EXPORT typeart_status typeart_get_type(const void* addr, typeart_type_in
  * \return A status code.
  *  - TYPEART_OK: The query was successful.
  *  - TYPEART_UNKNOWN_ADDRESS: The given address is either not allocated, or was not correctly recorded by the runtime.
+ *  - TYPEART_INVALID_ID: The containing type ID is not registered.
+ *  - TYPEART_ERROR: type_info, containing_type, or byte_offset is NULL.
  */
 TYPEART_EXPORT typeart_status typeart_get_containing_type(const typeart_type_info* type_info,
                                                           typeart_base_type_info* containing_type, size_t* byte_offset);
@@ -142,7 +149,8 @@ TYPEART_EXPORT typeart_status typeart_get_containing_type(const typeart_type_inf
 /**
  * Determines the subtype at the given offset w.r.t. a base address and a corresponding containing type.
  * Note that if the subtype is itself a struct, you may have to call this function again.
- * If it returns with *subTypeOffset == 0, the address has been fully resolved.
+ * If it returns with *subtype_byte_offset == 0, the address has been fully resolved.
+ * On success, `(const char*)subtype_info->address + *subtype_byte_offset == (const char*)base_addr + offset`.
  *
  * Code example:
  * {
@@ -160,7 +168,7 @@ TYPEART_EXPORT typeart_status typeart_get_containing_type(const typeart_type_inf
  *                                &subtype_count);
  *   returns:
  *   -> subtype_id: 5 (TYPEART_FLOAT)
- *   -> subtype_base_addr: &data[1].c[0]
+ *   -> subtype_base_addr: &data[1].c[1]
  *   -> subtype_byte_offset: 0
  *   -> subtype_count: 1 (length of member float[2] at offset 20)
  * }
@@ -175,11 +183,36 @@ TYPEART_EXPORT typeart_status typeart_get_containing_type(const typeart_type_inf
  *  - TYPEART_OK: Success.
  *  - TYPEART_BAD_ALIGNMENT: Address corresponds to location inside an atomic type or padding.
  *  - TYPEART_BAD_OFFSET: The provided offset is invalid.
- *  - TYPEART_ERROR: The typeart_struct_layout is invalid.
+ *  - TYPEART_ERROR: A required pointer argument is NULL, or the typeart_struct_layout is invalid.
  */
 TYPEART_EXPORT typeart_status typeart_get_subtype(const typeart_struct_layout* container_layout, const void* base_addr,
                                                   size_t offset, typeart_base_type_info* subtype_info,
                                                   size_t* subtype_byte_offset);
+
+/**
+ * Recursively resolves the leaf subtype at the given byte offset within a containing struct layout.
+ * Unlike typeart_get_subtype(), this function continues descending even when the offset within a nested
+ * member is 0, peeling nested structs and C++ base classes until the resolved subtype is no longer a
+ * non-empty composite struct (i.e. stops at builtins, enums, unions, forward declarations, or empty structs).
+ * On success, `(const char*)leaf_info->address + *leaf_byte_offset == (const char*)base_addr + offset`.
+ *
+ * \param[in] container_layout typeart_struct_layout corresponding to the containing type.
+ * \param[in] base_addr Pointer to the start of the containing type.
+ * \param[in] offset Byte offset within the containing type.
+ * \param[out] leaf_info Type information of the resolved leaf subtype.
+ * \param[out] leaf_byte_offset Byte offset within the resolved leaf subtype (0 for aligned atomic/enum/empty leaves;
+ *                              may be non-zero if resolution stops at a union).
+ *
+ * \return One of the following status codes:
+ *  - TYPEART_OK: Success.
+ *  - TYPEART_BAD_ALIGNMENT: Offset points to padding or inside an atomic/enum/memberless type.
+ *  - TYPEART_BAD_OFFSET: The provided offset is out of bounds.
+ *  - TYPEART_INVALID_ID: Encountered an unregistered member type ID during resolution.
+ *  - TYPEART_ERROR: A required pointer argument is NULL, or container_layout is invalid.
+ */
+TYPEART_EXPORT typeart_status typeart_get_leaf_subtype(const typeart_struct_layout* container_layout,
+                                                       const void* base_addr, size_t offset,
+                                                       typeart_base_type_info* leaf_info, size_t* leaf_byte_offset);
 /**
  * Returns the stored debug address generated by __builtin_return_address(0).
  *
@@ -189,6 +222,7 @@ TYPEART_EXPORT typeart_status typeart_get_subtype(const typeart_struct_layout* c
  * \return One of the following status codes:
  *  - TYPEART_OK: Success.
  *  - TYPEART_UNKNOWN_ADDRESS: The given address is either not allocated, or was not recorded by the runtime.
+ *  - TYPEART_ERROR: return_addr is NULL.
  */
 TYPEART_EXPORT typeart_status typeart_get_return_address(const void* addr, const void** return_addr);
 
@@ -204,7 +238,7 @@ TYPEART_EXPORT typeart_status typeart_get_return_address(const void* addr, const
  * \return One of the following status codes:
  *  - TYPEART_OK: Success.
  *  - TYPEART_UNKNOWN_ADDRESS: The given address is either not allocated, or was not recorded by the runtime.
- *  - TYPEART_ERROR: Memory could not be allocated.
+ *  - TYPEART_ERROR: source_loc is NULL, or memory could not be allocated.
  */
 TYPEART_EXPORT typeart_status typeart_get_source_location(const void* addr, typeart_source_location* source_loc);
 
@@ -229,8 +263,25 @@ TYPEART_EXPORT typeart_status typeart_free_source_location(typeart_source_locati
  *  - TYPEART_OK: Success.
  *  - TYPEART_WRONG_KIND: ID does not correspond to a struct type.
  *  - TYPEART_INVALID_ID: ID is not valid.
+ *  - TYPEART_ERROR: struct_layout is NULL.
  */
 TYPEART_EXPORT typeart_status typeart_resolve_type_id(int type_id, typeart_struct_layout* struct_layout);
+
+/**
+ * Resolves the underlying built-in type ID of a (defined) enum type.
+ *
+ * \param[in] type_id The enum type ID.
+ * \param[out] underlying_type_id The underlying built-in type ID (e.g., TYPEART_INT_32), or TYPEART_UNKNOWN_TYPE on
+ *                                failure.
+ *
+ * \return One of the following status codes:
+ *  - TYPEART_OK: Success.
+ *  - TYPEART_INVALID_ID: type_id is not registered / not valid.
+ *  - TYPEART_WRONG_KIND: type_id is valid but does not correspond to an enum type.
+ *  - TYPEART_ERROR: underlying_type_id is NULL, or the enum is an incomplete forward declaration whose underlying type
+ *                   is unknown.
+ */
+TYPEART_EXPORT typeart_status typeart_resolve_enum_type(int type_id, int* underlying_type_id);
 
 /**
  * Returns the name of the type corresponding to the given type ID.
@@ -281,7 +332,7 @@ TYPEART_EXPORT bool typeart_is_struct_type(int type_id);
 
 /**
  * Returns true if the type ID is a user-defined structure type
- * (struct, class, union etc.)
+ * (struct, class, union, enum)
  *
  * \param[in] type_id The type ID.
  * \return true, false
@@ -295,6 +346,22 @@ TYPEART_EXPORT bool typeart_is_userdefined_type(int type_id);
  * \return true, false
  */
 TYPEART_EXPORT bool typeart_is_union(int type_id);
+
+/**
+ * Returns true if the type ID is a (user-defined) enum
+ *
+ * \param[in] type_id The type ID.
+ * \return true, false
+ */
+TYPEART_EXPORT bool typeart_is_enum(int type_id);
+
+/**
+ * Returns true if the type ID is a forward-declared (incomplete) type
+ *
+ * \param[in] type_id The type ID.
+ * \return true, false
+ */
+TYPEART_EXPORT bool typeart_is_forward_decl(int type_id);
 
 /**
  * Returns true if the type ID is a LLVM SIMD vector type

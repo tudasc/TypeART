@@ -53,11 +53,14 @@ std::string get_func_suffix(IFunc id) {
   switch (id) {
     case IFunc::free_cuda:
     case IFunc::heap_cuda:
+    case IFunc::heap_bytes_cuda:
     case IFunc::free_hip:
     case IFunc::heap_hip:
+    case IFunc::heap_bytes_hip:
       return "_gpu";
     case IFunc::free_omp:
     case IFunc::heap_omp:
+    case IFunc::heap_bytes_omp:
     case IFunc::stack_omp:
     case IFunc::scope_omp:
       return "_omp";
@@ -115,6 +118,8 @@ IFunc ifunc_for_function(IFunc general_type, llvm::Value* value) {
     switch (general_type) {
       case IFunc::heap:
         return IFunc::heap_cuda;
+      case IFunc::heap_bytes:
+        return IFunc::heap_bytes_cuda;
       case IFunc::free:
         return IFunc::free_cuda;
       default:
@@ -126,6 +131,8 @@ IFunc ifunc_for_function(IFunc general_type, llvm::Value* value) {
     switch (general_type) {
       case IFunc::heap:
         return IFunc::heap_hip;
+      case IFunc::heap_bytes:
+        return IFunc::heap_bytes_hip;
       case IFunc::free:
         return IFunc::free_hip;
       default:
@@ -138,6 +145,8 @@ IFunc ifunc_for_function(IFunc general_type, llvm::Value* value) {
       return IFunc::stack_omp;
     case IFunc::heap:
       return IFunc::heap_omp;
+    case IFunc::heap_bytes:
+      return IFunc::heap_bytes_omp;
     case IFunc::free:
       return IFunc::free_omp;
     case IFunc::scope:
@@ -301,26 +310,32 @@ struct TypeArtFunc {
 };
 
 TypeArtFunc typeart_alloc{"__typeart_alloc"};
+TypeArtFunc typeart_alloc_bytes{"__typeart_alloc_bytes"};
 TypeArtFunc typeart_alloc_global{"__typeart_alloc_global"};
 TypeArtFunc typeart_alloc_stack{"__typeart_alloc_stack"};
 TypeArtFunc typeart_free{"__typeart_free"};
 TypeArtFunc typeart_leave_scope{"__typeart_leave_scope"};
 
 TypeArtFunc typeart_alloc_omp        = typeart_alloc;
+TypeArtFunc typeart_alloc_bytes_omp  = typeart_alloc_bytes;
 TypeArtFunc typeart_alloc_stacks_omp = typeart_alloc_stack;
 TypeArtFunc typeart_free_omp         = typeart_free;
 TypeArtFunc typeart_leave_scope_omp  = typeart_leave_scope;
 TypeArtFunc typeart_alloc_cuda       = typeart_alloc;
+TypeArtFunc typeart_alloc_bytes_cuda = typeart_alloc_bytes;
 TypeArtFunc typeart_free_cuda        = typeart_free;
 
 TypeArtFunc typeart_alloc_mty{"__typeart_alloc_mty"};
+TypeArtFunc typeart_alloc_bytes_mty{"__typeart_alloc_bytes_mty"};
 TypeArtFunc typeart_alloc_stack_mty{"__typeart_alloc_stack_mty"};
 TypeArtFunc typeart_alloc_global_mty{"__typeart_alloc_global_mty"};
 TypeArtFunc typeart_register_type{"__typeart_register_type"};
 TypeArtFunc typeart_alloc_omp_mty        = typeart_alloc_mty;
+TypeArtFunc typeart_alloc_bytes_omp_mty  = typeart_alloc_bytes_mty;
 TypeArtFunc typeart_alloc_stacks_omp_mty = typeart_alloc_stack_mty;
 
-TypeArtFunc typeart_alloc_cuda_mty = typeart_alloc_mty;
+TypeArtFunc typeart_alloc_cuda_mty       = typeart_alloc_mty;
+TypeArtFunc typeart_alloc_bytes_cuda_mty = typeart_alloc_bytes_mty;
 
 }  // namespace callbacks
 
@@ -341,6 +356,8 @@ std::unique_ptr<TAFunctionQuery> declare_instrumentation_functions(llvm::Module&
   // const TypeSerializationImplementation local_types = configuration[config::ConfigStdArgs::type_serialization];
   auto alloc_arg_types_mty = instrumentation_helper.make_parameters(IType::ptr, IType::ptr, IType::extent);
   typeart_alloc_mty.f      = decl_alternatives.make_function(IFunc::heap, typeart_alloc_mty.name, alloc_arg_types_mty);
+  typeart_alloc_bytes_mty.f =
+      decl_alternatives.make_function(IFunc::heap_bytes, typeart_alloc_bytes_mty.name, alloc_arg_types_mty);
   typeart_alloc_stack_mty.f =
       decl_alternatives.make_function(IFunc::stack, typeart_alloc_stack_mty.name, alloc_arg_types_mty);
   typeart_alloc_global_mty.f =
@@ -349,30 +366,40 @@ std::unique_ptr<TAFunctionQuery> declare_instrumentation_functions(llvm::Module&
   typeart_register_type.f = decl.make_function(IFunc::type, typeart_register_type.name, free_arg_types);
 
   typeart_alloc.f        = decl.make_function(IFunc::heap, typeart_alloc.name, alloc_arg_types);
+  typeart_alloc_bytes.f  = decl.make_function(IFunc::heap_bytes, typeart_alloc_bytes.name, alloc_arg_types);
   typeart_alloc_stack.f  = decl.make_function(IFunc::stack, typeart_alloc_stack.name, alloc_arg_types);
   typeart_alloc_global.f = decl.make_function(IFunc::global, typeart_alloc_global.name, alloc_arg_types);
   typeart_free.f         = decl.make_function(IFunc::free, typeart_free.name, free_arg_types);
   typeart_leave_scope.f  = decl.make_function(IFunc::scope, typeart_leave_scope.name, leavescope_arg_types);
 
   typeart_alloc_omp.f        = decl.make_function(IFunc::heap_omp, typeart_alloc_omp.name, alloc_arg_types);
+  typeart_alloc_bytes_omp.f  = decl.make_function(IFunc::heap_bytes_omp, typeart_alloc_bytes_omp.name, alloc_arg_types);
   typeart_alloc_stacks_omp.f = decl.make_function(IFunc::stack_omp, typeart_alloc_stacks_omp.name, alloc_arg_types);
   typeart_free_omp.f         = decl.make_function(IFunc::free_omp, typeart_free_omp.name, free_arg_types);
 
   typeart_leave_scope_omp.f = decl.make_function(IFunc::scope_omp, typeart_leave_scope_omp.name, leavescope_arg_types);
 
   typeart_alloc_cuda.f = decl.make_function(IFunc::heap_cuda, typeart_alloc_cuda.name, alloc_arg_types);
-  typeart_free_cuda.f  = decl.make_function(IFunc::free_cuda, typeart_free_cuda.name, free_arg_types);
+  typeart_alloc_bytes_cuda.f =
+      decl.make_function(IFunc::heap_bytes_cuda, typeart_alloc_bytes_cuda.name, alloc_arg_types);
+  typeart_free_cuda.f = decl.make_function(IFunc::free_cuda, typeart_free_cuda.name, free_arg_types);
   decl.make_function(IFunc::heap_hip, typeart_alloc_cuda.name, alloc_arg_types);
+  decl.make_function(IFunc::heap_bytes_hip, typeart_alloc_bytes_cuda.name, alloc_arg_types);
   decl.make_function(IFunc::free_hip, typeart_free_cuda.name, free_arg_types);
 
   typeart_alloc_omp_mty.f =
       decl_alternatives.make_function(IFunc::heap_omp, typeart_alloc_omp_mty.name, alloc_arg_types_mty);
+  typeart_alloc_bytes_omp_mty.f =
+      decl_alternatives.make_function(IFunc::heap_bytes_omp, typeart_alloc_bytes_omp_mty.name, alloc_arg_types_mty);
   typeart_alloc_stacks_omp_mty.f =
       decl_alternatives.make_function(IFunc::stack_omp, typeart_alloc_stacks_omp_mty.name, alloc_arg_types_mty);
 
   typeart_alloc_cuda_mty.f =
       decl_alternatives.make_function(IFunc::heap_cuda, typeart_alloc_cuda_mty.name, alloc_arg_types_mty);
+  typeart_alloc_bytes_cuda_mty.f =
+      decl_alternatives.make_function(IFunc::heap_bytes_cuda, typeart_alloc_bytes_cuda_mty.name, alloc_arg_types_mty);
   decl_alternatives.make_function(IFunc::heap_hip, typeart_alloc_cuda_mty.name, alloc_arg_types_mty);
+  decl_alternatives.make_function(IFunc::heap_bytes_hip, typeart_alloc_bytes_cuda_mty.name, alloc_arg_types_mty);
 
   return std::make_unique<TAFunctionAlternatives>(functions, functions_alternative);
 }

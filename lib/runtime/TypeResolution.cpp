@@ -64,6 +64,18 @@ inline size_t get_member_index_at(const typeart_struct_layout& structInfo, size_
   return member_index;
 }
 
+inline typeart_struct_layout to_struct_layout_info(const StructTypeInfo& struct_type_info) {
+  typeart_struct_layout struct_layout;
+  struct_layout.type_id      = struct_type_info.type_id;
+  struct_layout.name         = struct_type_info.name.c_str();
+  struct_layout.num_members  = struct_type_info.num_members;
+  struct_layout.extent       = struct_type_info.extent;
+  struct_layout.offsets      = struct_type_info.offsets.data();
+  struct_layout.member_types = struct_type_info.member_types.data();
+  struct_layout.count        = struct_type_info.array_sizes.data();
+  return struct_layout;
+}
+
 }  // namespace detail
 
 TypeResolution::TypeResolution(const TypeDB& type_db, Recorder& recorder)
@@ -82,22 +94,46 @@ TypeResolution::TypeArtStatus TypeResolution::getSubTypeInfo(const void* baseAdd
     return TYPEART_BAD_OFFSET;
   }
 
+  if (containerInfo.num_members == 0 || containerInfo.offsets == nullptr || containerInfo.member_types == nullptr ||
+      containerInfo.count == nullptr) {
+    return TYPEART_ERROR;
+  }
+
   // Get index of the struct member at the address
   const size_t memberIndex = detail::get_member_index_at(containerInfo, offset);
   const int memberType     = containerInfo.member_types[memberIndex];
   const size_t baseOffset  = containerInfo.offsets[memberIndex];
 
+  if (offset < baseOffset) {
+    // Address points to leading padding
+    return TYPEART_BAD_ALIGNMENT;
+  }
+
   const size_t internalOffset = offset - baseOffset;
-  const size_t typeSize       = type_database.getTypeSize(memberType);
-  if (typeSize == 0) {
+  if (!type_database.isValid(memberType)) {
     return TYPEART_INVALID_ID;
+  }
+  const size_t typeSize = type_database.getTypeSize(memberType);
+  if (typeSize == 0) {
+    if (internalOffset != 0 || containerInfo.count[memberIndex] == 0) {
+      return TYPEART_BAD_ALIGNMENT;
+    }
+    *subType         = memberType;
+    *subTypeBaseAddr = detail::add_byte_offset(baseAddr, baseOffset);
+    *subTypeOffset   = 0;
+    *subTypeCount    = containerInfo.count[memberIndex];
+    return TYPEART_OK;
   }
   const size_t offsetInTypeSize = internalOffset / typeSize;
   const size_t newOffset        = internalOffset % typeSize;
 
-  // If newOffset != 0, the subtype cannot be atomic, i.e. must be a struct
+  // If newOffset != 0, the subtype cannot be atomic, an enum, or a memberless type
   if (newOffset != 0) {
-    if (type_database.isReservedType(memberType)) {
+    if (type_database.isReservedType(memberType) || type_database.isEnum(memberType)) {
+      return TYPEART_BAD_ALIGNMENT;
+    }
+    const auto* subStruct = type_database.getStructInfo(memberType);
+    if (subStruct == nullptr || subStruct->num_members == 0) {
       return TYPEART_BAD_ALIGNMENT;
     }
   }
@@ -109,11 +145,61 @@ TypeResolution::TypeArtStatus TypeResolution::getSubTypeInfo(const void* baseAdd
   }
 
   *subType         = memberType;
-  *subTypeBaseAddr = detail::add_byte_offset(baseAddr, baseOffset);
+  *subTypeBaseAddr = detail::add_byte_offset(baseAddr, offset - newOffset);
   *subTypeOffset   = newOffset;
   *subTypeCount    = containerInfo.count[memberIndex] - offsetInTypeSize;
 
   return TYPEART_OK;
+}
+
+TypeResolution::TypeArtStatus TypeResolution::getLeafSubTypeInfo(const void* baseAddr, size_t offset,
+                                                                 const typeart_struct_layout& containerInfo,
+                                                                 int* leafType, const void** leafBaseAddr,
+                                                                 size_t* leafOffset, size_t* leafCount) const {
+  typeart_struct_layout currentLayout = containerInfo;
+  const void* currentBase             = baseAddr;
+  size_t currentOffset                = offset;
+
+  int subType{-1};
+  const void* subTypeBaseAddr{nullptr};
+  size_t subTypeOffset{0};
+  size_t subTypeCount{0};
+
+  while (true) {
+    const auto status = getSubTypeInfo(currentBase, currentOffset, currentLayout, &subType, &subTypeBaseAddr,
+                                       &subTypeOffset, &subTypeCount);
+    if (status != TYPEART_OK) {
+      return status;
+    }
+
+    const auto set_leaf = [&]() {
+      *leafType     = subType;
+      *leafBaseAddr = subTypeBaseAddr;
+      *leafOffset   = subTypeOffset;
+      *leafCount    = subTypeCount;
+    };
+
+    if (!type_database.isStructType(subType)) {
+      set_leaf();
+      return TYPEART_OK;
+    }
+
+    const StructTypeInfo* nextStruct{nullptr};
+    const auto structStatus = getStructInfo(subType, &nextStruct);
+    if (structStatus != TYPEART_OK) {
+      return structStatus;
+    }
+
+    constexpr auto kStopFlags = StructTypeFlag::ENUM | StructTypeFlag::UNION | StructTypeFlag::FWD_DECL;
+    if (has_flag(nextStruct->flag, kStopFlags) || nextStruct->num_members == 0) {
+      set_leaf();
+      return TYPEART_OK;
+    }
+
+    currentBase   = subTypeBaseAddr;
+    currentOffset = subTypeOffset;
+    currentLayout = detail::to_struct_layout_info(*nextStruct);
+  }
 }
 
 TypeResolution::TypeArtStatus TypeResolution::getTypeInfoInternal(const void* baseAddr, size_t offset,
@@ -128,23 +214,15 @@ TypeResolution::TypeArtStatus TypeResolution::getTypeInfoInternal(const void* ba
 
   const StructTypeInfo* structInfo = &containerInfo;
 
-  const auto to_struct_layout_info = [](const auto& struct_type_info) {
-    typeart_struct_layout struct_layout;
-    struct_layout.type_id      = struct_type_info.type_id;
-    struct_layout.name         = struct_type_info.name.c_str();
-    struct_layout.num_members  = struct_type_info.num_members;
-    struct_layout.extent       = struct_type_info.extent;
-    struct_layout.offsets      = &struct_type_info.offsets[0];
-    struct_layout.member_types = &struct_type_info.member_types[0];
-    struct_layout.count        = &struct_type_info.array_sizes[0];
-    return struct_layout;
-  };
-
   // Resolve type recursively, until the address matches exactly
   bool resolve{true};
   while (resolve) {
-    const auto status_subtype_info = getSubTypeInfo(baseAddr, offset, to_struct_layout_info(*structInfo), &subType,
-                                                    &subTypeBaseAddr, &subTypeOffset, &subTypeCount);
+    if (structInfo->num_members == 0) {
+      // Every byte inside a memberless struct is padding
+      return TYPEART_BAD_ALIGNMENT;
+    }
+    const auto status_subtype_info = getSubTypeInfo(baseAddr, offset, detail::to_struct_layout_info(*structInfo),
+                                                    &subType, &subTypeBaseAddr, &subTypeOffset, &subTypeCount);
 
     if (status_subtype_info != TYPEART_OK) {
       return status_subtype_info;
@@ -210,10 +288,15 @@ TypeResolution::TypeArtStatus TypeResolution::getContainingTypeInfo(const void* 
                                                                     const PointerInfo& ptrInfo, size_t* count,
                                                                     size_t* offset) const {
   const auto& basePtrInfo = ptrInfo;
-  size_t typeSize         = type_database.getTypeSize(basePtrInfo.typeId);
-  if (basePtrInfo.typeId == TYPEART_VOID || basePtrInfo.typeId == TYPEART_POINTER) {
-    // typeSize = 1;
+  if (!type_database.isValid(basePtrInfo.typeId)) {
+    return TYPEART_INVALID_ID;
   }
+
+  if (addr < basePtr) {
+    return TYPEART_UNKNOWN_ADDRESS;
+  }
+
+  size_t typeSize = type_database.getTypeSize(basePtrInfo.typeId);
 
   // Check for exact match -> no further checks and offsets calculations needed
   if (basePtr == addr) {
@@ -223,7 +306,7 @@ TypeResolution::TypeArtStatus TypeResolution::getContainingTypeInfo(const void* 
   }
 
   if (typeSize == 0) {
-    return TYPEART_ERROR;
+    return TYPEART_UNKNOWN_ADDRESS;
   }
 
   // The address points inside a known array
@@ -239,8 +322,6 @@ TypeResolution::TypeArtStatus TypeResolution::getContainingTypeInfo(const void* 
                                                   << ") #Elements too far: " << oob_index);
     return TYPEART_UNKNOWN_ADDRESS;
   }
-
-  assert(addr >= basePtr && "Error in base address computation");
 
   const std::ptrdiff_t addrDif = detail::substract_pointer(addr, basePtr);
 
@@ -311,13 +392,7 @@ inline typeart_status query_struct_layout(int type_id, typeart_struct_layout* st
   const typeart::StructTypeInfo* struct_info;
   typeart_status status = typeart::RuntimeSystem::get().get_type_resolution().getStructInfo(type_id, &struct_info);
   if (status == TYPEART_OK) {
-    struct_layout->type_id      = struct_info->type_id;
-    struct_layout->name         = struct_info->name.c_str();
-    struct_layout->num_members  = struct_info->num_members;
-    struct_layout->extent       = struct_info->extent;
-    struct_layout->offsets      = (struct_info->offsets).data();
-    struct_layout->member_types = (struct_info->member_types).data();
-    struct_layout->count        = (struct_info->array_sizes).data();
+    *struct_layout = to_struct_layout_info(*struct_info);
   } else {
     struct_layout->type_id      = std::numeric_limits<decltype(typeart_struct_layout::type_id)>::min();
     struct_layout->name         = "";
@@ -356,12 +431,18 @@ char* string2char(std::string_view src) {
 
 typeart_status typeart_get_type(const void* addr, typeart_type_info* base_type) {
   typeart::RTGuard guard;
+  if (base_type == nullptr) {
+    return TYPEART_ERROR;
+  }
   return typeart::detail::query_type(addr, *base_type);
 }
 
 typeart_status typeart_get_containing_type(const typeart_type_info* type, typeart_base_type_info* containing_type,
                                            size_t* byte_offset) {
   typeart::RTGuard guard;
+  if (type == nullptr || containing_type == nullptr || byte_offset == nullptr) {
+    return TYPEART_ERROR;
+  }
   containing_type->type_id = type->base_type_info.type_id;
   containing_type->count   = type->base_type_info.count;
   containing_type->address = type->base_type_info.address;
@@ -375,19 +456,63 @@ typeart_status typeart_get_containing_type(const typeart_type_info* type, typear
 typeart_status typeart_get_subtype(const typeart_struct_layout* container_layout, const void* base_addr, size_t offset,
                                    typeart_base_type_info* subtype_info, size_t* subtype_byte_offset) {
   typeart::RTGuard guard;
+  if (container_layout == nullptr || base_addr == nullptr || subtype_info == nullptr ||
+      subtype_byte_offset == nullptr) {
+    return TYPEART_ERROR;
+  }
   auto status = typeart::RuntimeSystem::get().get_type_resolution().getSubTypeInfo(
       base_addr, offset, *container_layout, &subtype_info->type_id, &subtype_info->address, subtype_byte_offset,
       &subtype_info->count);
   return status;
 }
 
+typeart_status typeart_get_leaf_subtype(const typeart_struct_layout* container_layout, const void* base_addr,
+                                        size_t offset, typeart_base_type_info* leaf_info, size_t* leaf_byte_offset) {
+  typeart::RTGuard guard;
+  if (container_layout == nullptr || base_addr == nullptr || leaf_info == nullptr || leaf_byte_offset == nullptr) {
+    return TYPEART_ERROR;
+  }
+  return typeart::RuntimeSystem::get().get_type_resolution().getLeafSubTypeInfo(
+      base_addr, offset, *container_layout, &leaf_info->type_id, &leaf_info->address, leaf_byte_offset,
+      &leaf_info->count);
+}
+
 typeart_status typeart_resolve_type_id(int type_id, typeart_struct_layout* struct_layout) {
   typeart::RTGuard guard;
+  if (struct_layout == nullptr) {
+    return TYPEART_ERROR;
+  }
   return typeart::detail::query_struct_layout(type_id, struct_layout);
+}
+
+typeart_status typeart_resolve_enum_type(int type_id, int* underlying_type_id) {
+  typeart::RTGuard guard;
+  if (underlying_type_id == nullptr) {
+    return TYPEART_ERROR;
+  }
+  const auto& db = typeart::RuntimeSystem::get().database();
+  if (!db.isValid(type_id)) {
+    *underlying_type_id = TYPEART_UNKNOWN_TYPE;
+    return TYPEART_INVALID_ID;
+  }
+  if (!db.isEnum(type_id)) {
+    *underlying_type_id = TYPEART_UNKNOWN_TYPE;
+    return TYPEART_WRONG_KIND;
+  }
+  const auto* struct_info = db.getStructInfo(type_id);
+  if (struct_info == nullptr || struct_info->num_members == 0) {
+    *underlying_type_id = TYPEART_UNKNOWN_TYPE;
+    return TYPEART_ERROR;
+  }
+  *underlying_type_id = struct_info->member_types[0];
+  return TYPEART_OK;
 }
 
 typeart_status typeart_get_return_address(const void* addr, const void** return_addr) {
   typeart::RTGuard guard;
+  if (return_addr == nullptr) {
+    return TYPEART_ERROR;
+  }
   auto alloc = typeart::RuntimeSystem::get().allocation_tracker().findBaseAlloc(addr);
 
   if (alloc) {
@@ -422,6 +547,9 @@ typeart_status typeart_get_return_address(const void* addr, const void** return_
 typeart_status_t typeart_get_source_location(const void* addr, typeart_source_location* source_location) {
   using namespace typeart::detail;
   typeart::RTGuard guard;
+  if (source_location == nullptr) {
+    return TYPEART_ERROR;
+  }
 
   auto source_loc = typeart::SourceLocation::create(addr);
 
@@ -498,6 +626,16 @@ bool typeart_is_userdefined_type(int type_id) {
 bool typeart_is_union(int type_id) {
   typeart::RTGuard guard;
   return typeart::RuntimeSystem::get().database().isUnion(type_id);
+}
+
+bool typeart_is_enum(int type_id) {
+  typeart::RTGuard guard;
+  return typeart::RuntimeSystem::get().database().isEnum(type_id);
+}
+
+bool typeart_is_forward_decl(int type_id) {
+  typeart::RTGuard guard;
+  return typeart::RuntimeSystem::get().database().isForwardDecl(type_id);
 }
 
 size_t typeart_get_type_size(int type_id) {

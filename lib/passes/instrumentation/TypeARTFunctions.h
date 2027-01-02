@@ -34,17 +34,21 @@ class Configuration;
 
 enum class IFunc : unsigned {
   heap,
+  heap_bytes,
   stack,
   global,
   free,
   scope,
   heap_omp,
+  heap_bytes_omp,
   stack_omp,
   free_omp,
   scope_omp,
   heap_cuda,
+  heap_bytes_cuda,
   free_cuda,
   heap_hip,
+  heap_bytes_hip,
   free_hip,
   type
 };

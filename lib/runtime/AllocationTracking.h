@@ -53,6 +53,8 @@ class AllocationTracker {
 
   void onAlloc(const void* addr, int typeID, size_t count, const void* retAddr);
 
+  void onAllocBytes(const void* addr, int typeID, size_t bytes, const void* retAddr);
+
   void onAllocStack(const void* addr, int typeID, size_t count, const void* retAddr);
 
   void onAllocGlobal(const void* addr, int typeID, size_t count, const void* retAddr);

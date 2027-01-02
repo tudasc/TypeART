@@ -39,6 +39,10 @@ class TypeResolution {
                                int* subType, const void** subTypeBaseAddr, size_t* subTypeOffset,
                                size_t* subTypeCount) const;
 
+  TypeArtStatus getLeafSubTypeInfo(const void* baseAddr, size_t offset, const typeart_struct_layout& containerInfo,
+                                   int* leafType, const void** leafBaseAddr, size_t* leafOffset,
+                                   size_t* leafCount) const;
+
   TypeArtStatus getTypeInfoInternal(const void* struct_type_info, size_t offset, const StructTypeInfo& containerInfo,
                                     int* type, size_t* count) const;
 

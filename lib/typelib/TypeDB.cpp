@@ -37,7 +37,7 @@ inline constexpr auto size_complex_long_double = sizeof(std::complex<long double
   X(TYPEART_UNKNOWN_TYPE, "typeart_unknown_type", 0)                      \
   X(TYPEART_POINTER, "ptr", sizeof(void*))                                \
   X(TYPEART_VTABLE_POINTER, "vtable_ptr", sizeof(void*))                  \
-  X(TYPEART_VOID, "void*", sizeof(void*))                                 \
+  X(TYPEART_VOID, "void", 1)                                              \
   X(TYPEART_NULLPOINTER, "nullptr_t", sizeof(void*))                      \
   X(TYPEART_BOOL, "bool", sizeof(bool))                                   \
   X(TYPEART_CHAR_8, "char", sizeof(char))                                 \
@@ -63,7 +63,13 @@ inline constexpr auto size_complex_long_double = sizeof(std::complex<long double
   X(TYPEART_COMPLEX_64, "float complex", size_complex_float)              \
   X(TYPEART_COMPLEX_128, "double complex", size_complex_double)           \
   X(TYPEART_COMPLEX_256, "long double complex", size_complex_long_double) \
-  X(TYPEART_WCHAR, "wchar_t", sizeof(wchar_t))
+  X(TYPEART_WCHAR, "wchar_t", sizeof(wchar_t))                            \
+  X(TYPEART_VOID_POINTER, "void*", sizeof(void*))
+
+#define COUNT_BUILTIN_ROW(enum_name, str_name, size) +1
+static_assert((0 FOR_EACH_TYPEART_BUILTIN(COUNT_BUILTIN_ROW)) == TYPEART_NUM_VALID_IDS,
+              "FOR_EACH_TYPEART_BUILTIN row count must match TYPEART_NUM_VALID_IDS");
+#undef COUNT_BUILTIN_ROW
 
 #define TYPENAME(enum_name, str_name, size) std::string{str_name},
 #define SIZE(enum_name, str_name, size)     (size),
@@ -110,37 +116,35 @@ bool TypeDB::isUnknown(int type_id) const {
 }
 
 bool TypeDB::isPointerType(int type_id) const {
-  return type_id == TYPEART_VOID || type_id == TYPEART_POINTER;
+  return type_id == TYPEART_VOID_POINTER || type_id == TYPEART_POINTER;
+}
+
+bool TypeDB::hasStructFlag(int type_id, StructTypeFlag mask) const {
+  const auto* structInfo = getStructInfo(type_id);
+  if (structInfo != nullptr) {
+    LOG_DEBUG(structInfo->name << " " << static_cast<int>(structInfo->flag) << " " << has_flag(structInfo->flag, mask))
+  }
+  return (structInfo != nullptr) && has_flag(structInfo->flag, mask);
 }
 
 bool TypeDB::isUserDefinedType(int type_id) const {
-  const auto* structInfo = getStructInfo(type_id);
-  if (structInfo != nullptr) {
-    LOG_DEBUG(structInfo->name << " " << static_cast<int>(structInfo->flag) << " "
-                               << (static_cast<int>(structInfo->flag) == static_cast<int>(StructTypeFlag::USER_DEFINED))
-                               << " "
-                               << (static_cast<int>(structInfo->flag) == static_cast<int>(StructTypeFlag::UNION)))
-  }
-  return (structInfo != nullptr) &&
-         (static_cast<int>(structInfo->flag) == static_cast<int>(StructTypeFlag::USER_DEFINED) ||
-          static_cast<int>(structInfo->flag) == static_cast<int>(StructTypeFlag::UNION));
+  return hasStructFlag(type_id, StructTypeFlag::USER_DEFINED | StructTypeFlag::UNION | StructTypeFlag::ENUM);
 }
 
 bool TypeDB::isVectorType(int type_id) const {
-  const auto* structInfo = getStructInfo(type_id);
-  LOG_DEBUG(structInfo->name << " " << static_cast<int>(structInfo->flag) << " "
-                             << (static_cast<int>(structInfo->flag) == static_cast<int>(StructTypeFlag::LLVM_VECTOR)))
-  return (structInfo != nullptr) &&
-         (static_cast<int>(structInfo->flag) == static_cast<int>(StructTypeFlag::LLVM_VECTOR));
+  return hasStructFlag(type_id, StructTypeFlag::LLVM_VECTOR);
 }
 
 bool TypeDB::isUnion(int type_id) const {
-  const auto* structInfo = getStructInfo(type_id);
-  if (structInfo != nullptr) {
-    LOG_DEBUG(structInfo->name << " " << static_cast<int>(structInfo->flag) << " "
-                               << (static_cast<int>(structInfo->flag) == static_cast<int>(StructTypeFlag::UNION)))
-  }
-  return (structInfo != nullptr) && (static_cast<int>(structInfo->flag) == static_cast<int>(StructTypeFlag::UNION));
+  return hasStructFlag(type_id, StructTypeFlag::UNION);
+}
+
+bool TypeDB::isEnum(int type_id) const {
+  return hasStructFlag(type_id, StructTypeFlag::ENUM);
+}
+
+bool TypeDB::isForwardDecl(int type_id) const {
+  return hasStructFlag(type_id, StructTypeFlag::FWD_DECL);
 }
 
 bool TypeDB::isValid(int type_id) const {

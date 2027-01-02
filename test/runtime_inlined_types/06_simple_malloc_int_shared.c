@@ -4,7 +4,7 @@
 // RUN: %wrapper-cc -O1 %s %s_1.so -o %s.exe
 // RUN: %s.exe 2>&1 | %filecheck %s
 
-// REQUIRES: !llvm-14
+// REQUIRES: softcounter && !llvm-14
 // clang-format on
 
 #include <stdlib.h>

@@ -66,7 +66,7 @@ std::pair<std::optional<typeart_builtin_type>, int> typeid_if_ptr(const Type& ty
       case FundamentalType::Encoding::kNullptr:
         return {TYPEART_NULLPOINTER, count};
       case FundamentalType::Encoding::kVoid:
-        return {TYPEART_VOID, count};
+        return {TYPEART_VOID_POINTER, count};
       default:
         break;
     }
@@ -169,6 +169,27 @@ dimeta::ArraySize vector_num_elements(const Type& type) {
 
 std::string get_anon_struct_identifier(const dimeta::QualifiedCompound& compound) {
   llvm::MD5 compound_hash;
+  const bool is_enum = compound.type.type == dimeta::CompoundType::Tag::kEnum ||
+                       compound.type.type == dimeta::CompoundType::Tag::kEnumClass;
+  if (is_enum) {
+    if (compound.type.enum_info) {
+      if (compound.type.enum_info->underlying_type) {
+        const auto& underlying = compound.type.enum_info->underlying_type.value();
+        compound_hash.update(std::to_string(static_cast<int>(underlying.encoding)) +
+                             std::to_string(static_cast<int>(underlying.extent)));
+      }
+      for (const auto& enumerator : compound.type.enum_info->enumerators) {
+        compound_hash.update(enumerator.name);
+        compound_hash.update(std::to_string(enumerator.value));
+        compound_hash.update("\0");
+      }
+    }
+    compound_hash.update(compound.type.extent);
+    compound_hash.update("\0");
+    llvm::MD5::MD5Result hash_result;
+    compound_hash.final(hash_result);
+    return "anonymous_enum_" + std::string(hash_result.digest().str());
+  }
   if (compound.type.members.empty()) {
     LOG_WARNING("Anonymous struct has no members")
   }
@@ -198,15 +219,22 @@ std::string get_anon_struct_identifier(const dimeta::QualifiedCompound& compound
 template <typename Type>
 dimeta::ArraySize array_size(const Type& type) {
   return detail::apply_function(type, [](const auto& t) -> dimeta::Extent {
-    if (t.array_size.size() > 1 || (t.is_vector && t.array_size.size() > 2)) {
-      LOG_ERROR("Unsupported array size number count > 1 for array type or > 2 for vector")
+    // Multiply outer kArray levels only (nested typedefs add levels, e.g., typedef'ed arr_t[4]
+    // used as arr_t[2] gives {2, 4} -> 8). Stop at any pointer/reference (remaining array levels
+    // belong to the pointee) or kVector (vector lanes are modeled via the vector's own members).
+    dimeta::ArraySize array_size_factor = 1;
+    size_t array_idx                    = 0;
+    for (const auto& qual : t.qual) {
+      if (qual == dimeta::Qualifier::kArray) {
+        if (array_idx < t.array_size.size()) {
+          array_size_factor *= t.array_size.at(array_idx);
+        }
+        ++array_idx;
+      } else if (qual == dimeta::Qualifier::kPtr || qual == dimeta::Qualifier::kRef ||
+                 qual == dimeta::Qualifier::kPtrToMember || qual == dimeta::Qualifier::kVector) {
+        break;
+      }
     }
-    // Vector array-size does not count towards array type-size
-    if (t.is_vector && t.array_size.size() == 1) {
-      return 1;
-    }
-    const auto array_size_factor = t.array_size.empty() ? 1 : t.array_size.at(0);
-
     return array_size_factor;
   });
 }
@@ -362,6 +390,11 @@ class DimetaTypeManager final : public TypeIDGenerator {
 
   int registerVectorType(const dimeta::QualifiedFundamental& f, bool top_level) {
     LOG_DEBUG("Vector-like type found")
+    const auto [ptr_type_id, count] = typeid_if_ptr(f);
+    if ((top_level && count > 1) || (!top_level && count > 0)) {
+      return ptr_type_id.value();
+    }
+
     assert(!f.typedef_name.empty() && "Vector types need to be typedef'ed.");
 
     const auto vec_name    = f.typedef_name;
@@ -415,11 +448,14 @@ class DimetaTypeManager final : public TypeIDGenerator {
       return ptr_type_id.value();
     }
 
+    const bool is_enum = compound.type == CompoundType::Tag::kEnum || compound.type == CompoundType::Tag::kEnumClass;
+    const bool has_enum_underlying = is_enum && compound.enum_info && compound.enum_info->underlying_type.has_value();
+
     bool is_forward_declaration = false;
     const auto existing_id      = fetch_id(name_or_typedef);
     if (existing_id) {
       const auto* struct_info = typeDB->getStructInfo(existing_id.value());
-      if (struct_info->flag == StructTypeFlag::FWD_DECL) {
+      if (has_flag(struct_info->flag, StructTypeFlag::FWD_DECL)) {
         is_forward_declaration = true;
       } else {
         return existing_id.value();
@@ -430,15 +466,36 @@ class DimetaTypeManager final : public TypeIDGenerator {
     StructTypeInfo struct_info;
     struct_info.type_id = id;
     struct_info.name    = name_or_typedef;
-    if (q.is_forward_decl) {
-      struct_info.flag = StructTypeFlag::FWD_DECL;
-    } else {
-      if (q.type.type == CompoundType::Tag::kUnion) {
-        struct_info.flag = StructTypeFlag::UNION;
+
+    if (is_enum) {
+      if (has_enum_underlying) {
+        // Defined enum (populated or empty, e.g. `enum class Empty {}`, `std::byte`), or any
+        // forward-declared enum whose DWARF provides a baseType: single-member ENUM record.
+        const auto& underlying_fundamental = compound.enum_info->underlying_type.value();
+        QualifiedFundamental underlying;
+        underlying.type         = underlying_fundamental;
+        struct_info.flag        = StructTypeFlag::ENUM;
+        struct_info.extent      = compound.extent > 0 ? compound.extent : underlying_fundamental.extent;
+        struct_info.num_members = 1;
+        struct_info.offsets.push_back(0);
+        struct_info.member_types.push_back(getOrRegister(underlying));
+        struct_info.array_sizes.push_back(1);
       } else {
-        struct_info.flag = StructTypeFlag::USER_DEFINED;
+        // Forward-declared enum without baseType in DWARF (e.g. `enum class Opaque : short;`
+        // with extent=2, or C `enum CFwd;` with extent=0).
+        struct_info.flag = q.is_forward_decl ? (StructTypeFlag::ENUM | StructTypeFlag::FWD_DECL) : StructTypeFlag::ENUM;
+        struct_info.extent      = compound.extent;
+        struct_info.num_members = 0;
       }
+
+      LOG_DEBUG("Registering enum type with id " << id)
+      typeDB->registerStruct(struct_info, is_forward_declaration);
+      structMap.insert({struct_info.name, id});
+      return id;
     }
+    const StructTypeFlag base_flag =
+        (q.type.type == CompoundType::Tag::kUnion) ? StructTypeFlag::UNION : StructTypeFlag::USER_DEFINED;
+    struct_info.flag = q.is_forward_decl ? (base_flag | StructTypeFlag::FWD_DECL) : base_flag;
 
     struct_info.extent = compound.extent;
 
@@ -523,7 +580,7 @@ class DimetaTypeManager final : public TypeIDGenerator {
       if (val) {
         LOG_DEBUG("Registering global")
 
-        return {getOrRegister(val->type, true), array_size(val->type)};
+        return {getOrRegister(val->type, false), array_size(val->type)};
       }
     }
     return {TYPEART_UNKNOWN_TYPE, 0};

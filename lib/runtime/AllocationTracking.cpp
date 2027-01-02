@@ -112,7 +112,22 @@ void AllocationTracker::onAlloc(const void* addr, int typeId, size_t count, cons
   if (status != AllocState::ADDR_SKIPPED) {
     runtime_recorder.incHeapAlloc(typeId, count);
   }
-  LOG_TRACE("Alloc " << toString(addr, typeId, count, retAddr, true) << " " << 'H');
+  LOG_TRACE("Alloc " << toString(addr, typeId, count, retAddr) << " " << 'H');
+}
+
+void AllocationTracker::onAllocBytes(const void* addr, int typeId, size_t bytes, const void* retAddr) {
+  const size_t type_size = typeDB.getTypeSize(typeId);
+  size_t count           = 0;
+  if (type_size > 0) {
+    count = bytes / type_size;
+    if (unlikely(bytes > 0 && count == 0)) {
+      LOG_WARNING("Under-sized allocation (" << bytes << " bytes < type size " << type_size << ") "
+                                             << toString(addr, typeId, count, retAddr));
+    }
+  } else {
+    count = bytes != 0 ? 1 : 0;
+  }
+  onAlloc(addr, typeId, count, retAddr);
 }
 
 void AllocationTracker::onAllocStack(const void* addr, int typeId, size_t count, const void* retAddr) {
@@ -235,6 +250,12 @@ void __typeart_alloc(const void* addr, int typeId, size_t count) {
   typeart::RuntimeSystem::get().allocation_tracker().onAlloc(addr, typeId, count, retAddr);
 }
 
+void __typeart_alloc_bytes(const void* addr, int typeId, size_t bytes) {
+  TYPEART_RUNTIME_GUARD;
+  const void* retAddr = __builtin_return_address(0);
+  typeart::RuntimeSystem::get().allocation_tracker().onAllocBytes(addr, typeId, bytes, retAddr);
+}
+
 void __typeart_alloc_stack(const void* addr, int typeId, size_t count) {
   TYPEART_RUNTIME_GUARD;
   const void* retAddr = __builtin_return_address(0);
@@ -267,6 +288,14 @@ void __typeart_alloc_omp(const void* addr, int typeId, size_t count) {
   rt.recorder.incOmpContextHeap();
 }
 
+void __typeart_alloc_bytes_omp(const void* addr, int typeId, size_t bytes) {
+  TYPEART_RUNTIME_GUARD;
+  const void* retAddr = __builtin_return_address(0);
+  auto& rt            = typeart::RuntimeSystem::get();
+  rt.allocation_tracker().onAllocBytes(addr, typeId, bytes, retAddr);
+  rt.recorder.incOmpContextHeap();
+}
+
 void __typeart_alloc_stack_omp(const void* addr, int typeId, size_t count) {
   TYPEART_RUNTIME_GUARD;
   const void* retAddr = __builtin_return_address(0);
@@ -295,6 +324,12 @@ void __typeart_alloc_gpu(const void* addr, int typeId, size_t count) {
   typeart::RuntimeSystem::get().allocation_tracker().onAlloc(addr, typeId, count, retAddr);
 }
 
+void __typeart_alloc_bytes_gpu(const void* addr, int typeId, size_t bytes) {
+  TYPEART_RUNTIME_GUARD;
+  const void* retAddr = __builtin_return_address(0);
+  typeart::RuntimeSystem::get().allocation_tracker().onAllocBytes(addr, typeId, bytes, retAddr);
+}
+
 void __typeart_free_gpu(const void* addr) {
   TYPEART_RUNTIME_GUARD;
   const void* retAddr = __builtin_return_address(0);
@@ -310,6 +345,15 @@ void __typeart_alloc_mty(const void* addr, const void* info, size_t count) {
   rt.allocation_tracker().onAlloc(addr, type_id, count, retAddr);
 }
 
+void __typeart_alloc_bytes_mty(const void* addr, const void* info, size_t bytes) {
+  TYPEART_RUNTIME_GUARD;
+  const void* retAddr = __builtin_return_address(0);
+  const auto type_id  = reinterpret_cast<const typeart::global_types::GlobalTypeInfo*>(info)->type_id;
+  auto& rt            = typeart::RuntimeSystem::get();
+  assert(type_id == rt.type_translator().get_type_id_for(info) && "Type ID of global and lookup must match");
+  rt.allocation_tracker().onAllocBytes(addr, type_id, bytes, retAddr);
+}
+
 void __typeart_alloc_mty_gpu(const void* addr, const void* info, size_t count) {
   TYPEART_RUNTIME_GUARD;
   const void* retAddr = __builtin_return_address(0);
@@ -317,6 +361,15 @@ void __typeart_alloc_mty_gpu(const void* addr, const void* info, size_t count) {
   auto& rt            = typeart::RuntimeSystem::get();
   assert(type_id == rt.type_translator().get_type_id_for(info) && "Type ID of global and lookup must match");
   rt.allocation_tracker().onAlloc(addr, type_id, count, retAddr);
+}
+
+void __typeart_alloc_bytes_mty_gpu(const void* addr, const void* info, size_t bytes) {
+  TYPEART_RUNTIME_GUARD;
+  const void* retAddr = __builtin_return_address(0);
+  const auto type_id  = reinterpret_cast<const typeart::global_types::GlobalTypeInfo*>(info)->type_id;
+  auto& rt            = typeart::RuntimeSystem::get();
+  assert(type_id == rt.type_translator().get_type_id_for(info) && "Type ID of global and lookup must match");
+  rt.allocation_tracker().onAllocBytes(addr, type_id, bytes, retAddr);
 }
 
 void __typeart_alloc_stack_mty(const void* addr, const void* info, size_t count) {
@@ -353,4 +406,14 @@ void __typeart_alloc_stack_mty_omp(const void* addr, const void* info, size_t co
   auto& rt            = typeart::RuntimeSystem::get();
   assert(type_id == rt.type_translator().get_type_id_for(info) && "Type ID of global and lookup must match");
   rt.allocation_tracker().onAllocStack(addr, type_id, count, retAddr);
+}
+
+void __typeart_alloc_bytes_mty_omp(const void* addr, const void* info, size_t bytes) {
+  TYPEART_RUNTIME_GUARD;
+  const void* retAddr = __builtin_return_address(0);
+  const auto type_id  = reinterpret_cast<const typeart::global_types::GlobalTypeInfo*>(info)->type_id;
+  auto& rt            = typeart::RuntimeSystem::get();
+  assert(type_id == rt.type_translator().get_type_id_for(info) && "Type ID of global and lookup must match");
+  rt.allocation_tracker().onAllocBytes(addr, type_id, bytes, retAddr);
+  rt.recorder.incOmpContextHeap();
 }

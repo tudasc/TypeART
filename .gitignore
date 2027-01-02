@@ -4,6 +4,9 @@
 *.o
 *.obj
 
+# LLVM bitcode
+*.bc
+
 # Precompiled Headers
 *.gch
 *.pch
@@ -22,6 +25,16 @@
 *.la
 *.a
 *.lib
+
+# Python bytecode
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Compiler output
+a.out
+*.out
 
 # Build folder
 build*/
@@ -45,11 +58,13 @@ bin/
 
 # llvm-lit related
 test/**/Output/
-test/*/*.ll
-test/*/*.s
-test/*/*.o
+test/**/*.ll
+test/**/*.s
+test/**/*.o
+test/**/*.o.d
 test/**/*.log
 test/**/*.exe
 test/**/*.yaml
 test/**/*.profraw
+**/.lit_test_times.txt
 **/musttypes

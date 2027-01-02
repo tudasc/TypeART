@@ -30,12 +30,13 @@ class Value;
 namespace typeart {
 
 struct ArgStrId {
-  static constexpr char pointer[]       = "pointer";
-  static constexpr char type_id[]       = "type_id";
-  static constexpr char type_size[]     = "type_size";
-  static constexpr char byte_count[]    = "byte_count";
-  static constexpr char element_count[] = "element_count";
-  static constexpr char realloc_ptr[]   = "realloc_ptr";
+  static constexpr char pointer[]          = "pointer";
+  static constexpr char type_id[]          = "type_id";
+  static constexpr char type_size[]        = "type_size";
+  static constexpr char byte_count[]       = "byte_count";
+  static constexpr char element_count[]    = "element_count";
+  static constexpr char calloc_elem_size[] = "calloc_elem_size";
+  static constexpr char realloc_ptr[]      = "realloc_ptr";
 };
 
 struct ArgMap {
