@@ -144,6 +144,7 @@ struct MemOps {
       {"cudaFreeAsync", MemOpKind::FreeLike},
       {"hipFree", MemOpKind::FreeLike},
       {"hipFreeHost", MemOpKind::FreeLike},
+      {"hipHostFree", MemOpKind::FreeLike},
       {"hipFreeAsync", MemOpKind::FreeLike},
   };
   //clang-format off

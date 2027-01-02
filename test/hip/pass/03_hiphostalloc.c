@@ -18,3 +18,15 @@ int main() {
 
   return 0;
 }
+
+// CHECK-LABEL: define {{.*}}host_malloc_void_wrapper
+// CHECK: call {{.*}}i32 @{{.*}}hipHostMallocIvE
+// CHECK: call void @__typeart_alloc_gpu({{.*}}, i32 24, i64 16)
+// CHECK-LABEL: define internal {{.*}}hipHostMallocIvE
+// CHECK: call {{.*}}i32 @hipHostMalloc(
+// CHECK-NOT: @__typeart_alloc_gpu(
+// CHECK: ret i32
+int host_malloc_void_wrapper() {
+  double* h_buf = nullptr;
+  return hipHostMalloc(reinterpret_cast<void**>(&h_buf), 16 * sizeof(double));
+}

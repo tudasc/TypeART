@@ -543,19 +543,22 @@ class DimetaTypeManager final : public TypeIDGenerator {
     return type_id;
   }
 
-  [[nodiscard]] TypeIdentifier getOrRegisterTypeValue(llvm::Value* type) {
+  [[nodiscard]] TypeIdentifier getOrRegisterTypeValue(llvm::Value* type, bool gpu_allocation = false) {
     if (auto call = llvm::dyn_cast<llvm::CallBase>(type)) {
       // LOG_DEBUG(*type)
-      auto val = dimeta::located_type_for(call);
+      const MemOps mem_operations;
+      const auto* callee = call->getCalledFunction();
+      const auto kind = callee != nullptr ? mem_operations.allocKind(callee->getName()) : std::nullopt;
+      const dimeta::CallBaseTypeConfig config{
+          gpu_allocation && !kind ? dimeta::CallBaseTypeConfig::Dataflow::kArgumentBackward
+                                  : dimeta::CallBaseTypeConfig::Dataflow::kAuto,
+          0, 0};
+      auto val = dimeta::located_type_for(call, config);
 
       if (val) {
         LOG_DEBUG("Registering malloc-like")
 
         const auto function_name = val->location.function;
-        MemOps mem_operations;
-        auto kind = call->getCalledFunction() != nullptr ? mem_operations.kind(call->getCalledFunction()->getName())
-                                                         : std::nullopt;
-
         if (kind && is_kind(kind.value(), MemOpKind::GpuMallocLike) &&
             gpu::is_templated_malloc_like(function_name, kind.value())) {
           LOG_DEBUG("Workaround for pointer level of call base " << function_name)
@@ -607,7 +610,7 @@ class DimetaTypeManager final : public TypeIDGenerator {
 
   TypeIdentifier getOrRegisterType(const MallocData& data) override {
     // LOG_INFO("Start register malloc-like \"" << *data.call << "\"")
-    return getOrRegisterTypeValue(data.call);
+    return getOrRegisterTypeValue(data.call, is_kind(data.kind, MemOpKind::GpuMallocLike));
   }
 
   TypeIdentifier getOrRegisterType(const AllocaData& data) override {

@@ -16,6 +16,7 @@
 #include "MemOpData.h"
 #include "configuration/Configuration.h"
 
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/IR/InstVisitor.h"
 
 namespace llvm {
@@ -37,6 +38,9 @@ struct MemOpVisitor : public llvm::InstVisitor<MemOpVisitor> {
 
  private:
   MemOps mem_operations{};
+  llvm::DenseMap<const llvm::Function*, const llvm::CallBase*> forwarded_gpu_allocations;
+  const llvm::CallBase* forwardedGpuAllocation(const llvm::Function& wrapper, MemOpKind kind);
+
   bool collect_allocas;
   bool collect_heap;
   bool collect_gpu;
