@@ -1,0 +1,15 @@
+; RUN: cat %s | %apply-typeart -S | %filecheck %s --check-prefix=HOST
+; RUN: sed 's/x86_64-amdgpu-linux-gnu/amdgcn-amd-amdhsa/' %s | %apply-typeart -S | %filecheck %s --check-prefix=DEVICE --implicit-check-not=__typeart
+; RUN: sed 's/x86_64-amdgpu-linux-gnu/amdgpu10.31-amd-amdhsa/' %s | %apply-typeart -S | %filecheck %s --check-prefix=DEVICE --implicit-check-not=__typeart
+; RUN: sed 's/x86_64-amdgpu-linux-gnu/nvptx64-nvidia-cuda/' %s | %apply-typeart -S | %filecheck %s --check-prefix=DEVICE --implicit-check-not=__typeart
+
+target triple = "x86_64-amdgpu-linux-gnu"
+
+; DEVICE-LABEL: define void @example()
+; DEVICE-NEXT: entry:
+; DEVICE-NEXT: ret void
+; HOST: declare void @__typeart_alloc(
+define void @example() {
+entry:
+  ret void
+}
