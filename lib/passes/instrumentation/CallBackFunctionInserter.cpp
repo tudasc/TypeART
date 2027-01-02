@@ -1,5 +1,6 @@
 #include "CallBackFunctionInserter.h"
 
+#include "analysis/MemOpData.h"
 #include "configuration/Configuration.h"
 #include "instrumentation/TypeIDProvider.h"
 #include "support/ConfigurationBase.h"
@@ -21,14 +22,13 @@ class CallbackFunctionInserter final : public InstrumentationInserter {
   // bool mixed_mode{false};
 
  private:
-  llvm::CallInst* create_instrumentation_call(llvm::IRBuilder<>& IRB, IFunc callback_type,
-                                              llvm::Value* instruction_or_value, InstrumentationPayload args);
+  llvm::CallInst* create_instrumentation_call(llvm::IRBuilder<>& IRB, IFunc callback_id, InstrumentationPayload args);
 
  public:
   CallbackFunctionInserter(const config::Configuration& configuration, std::unique_ptr<TypeRegistry> type_id_handler,
                            TAFunctionQuery* function_query);
 
-  llvm::CallInst* insert_heap_instrumentation(llvm::IRBuilder<>& IRB, llvm::CallBase* heap_call,
+  llvm::CallInst* insert_heap_instrumentation(llvm::IRBuilder<>& IRB, const MallocData& allocation,
                                               InstrumentationPayload) override;
 
   llvm::CallInst* insert_stack_instrumentation(llvm::IRBuilder<>& IRB, llvm::Instruction* alloca,
@@ -50,10 +50,8 @@ CallbackFunctionInserter::CallbackFunctionInserter(const config::Configuration& 
 }
 
 // Private Helper Definition
-llvm::CallInst* CallbackFunctionInserter::create_instrumentation_call(llvm::IRBuilder<>& IRB, IFunc callback_type,
-                                                                      llvm::Value* instruction_or_value,
+llvm::CallInst* CallbackFunctionInserter::create_instrumentation_call(llvm::IRBuilder<>& IRB, IFunc callback_id,
                                                                       InstrumentationPayload args) {
-  const auto callback_id = ifunc_for_function(callback_type, instruction_or_value);
   auto type_id_param_out = type_id_handler_->getOrRegister(args.typeid_value);
 
   const bool has_global_type_payload = !llvm::isa<llvm::ConstantInt>(type_id_param_out);
@@ -64,22 +62,34 @@ llvm::CallInst* CallbackFunctionInserter::create_instrumentation_call(llvm::IRBu
                         llvm::ArrayRef<llvm::Value*>{args.pointer_value, type_id_param_out, args.element_count});
 }
 
-llvm::CallInst* CallbackFunctionInserter::insert_heap_instrumentation(llvm::IRBuilder<>& IRB, llvm::CallBase* heap_call,
+llvm::CallInst* CallbackFunctionInserter::insert_heap_instrumentation(llvm::IRBuilder<>& IRB,
+                                                                      const MallocData& allocation,
                                                                       InstrumentationPayload args) {
-  const auto callback_type = args.is_byte_count ? IFunc::heap_bytes : IFunc::heap;
-  return create_instrumentation_call(IRB, callback_type, heap_call, args);
+  // A forwarded call such as cudaMalloc<void>(&p, n) has a mangled name.
+  // Use the allocator kind established by the visitor, even in an OpenMP caller.
+  const auto callback = [&] {
+    switch (allocation.kind) {
+      case MemOpKind::CudaMallocLike:
+        return args.is_byte_count ? IFunc::heap_bytes_cuda : IFunc::heap_cuda;
+      case MemOpKind::HipMallocLike:
+        return args.is_byte_count ? IFunc::heap_bytes_hip : IFunc::heap_hip;
+      default:
+        return ifunc_for_function(args.is_byte_count ? IFunc::heap_bytes : IFunc::heap, allocation.call);
+    }
+  }();
+  return create_instrumentation_call(IRB, callback, args);
 }
 
 llvm::CallInst* CallbackFunctionInserter::insert_stack_instrumentation(llvm::IRBuilder<>& IRB,
                                                                        llvm::Instruction* alloca,
                                                                        InstrumentationPayload args) {
-  return create_instrumentation_call(IRB, IFunc::stack, alloca, args);
+  return create_instrumentation_call(IRB, ifunc_for_function(IFunc::stack, alloca), args);
 }
 
 llvm::CallInst* CallbackFunctionInserter::insert_global_instrumentation(llvm::IRBuilder<>& IRB,
                                                                         llvm::GlobalValue* global_var,
                                                                         InstrumentationPayload args) {
-  return create_instrumentation_call(IRB, IFunc::global, global_var, args);
+  return create_instrumentation_call(IRB, ifunc_for_function(IFunc::global, global_var), args);
 }
 
 llvm::CallInst* CallbackFunctionInserter::insert_free_instrumentation(llvm::IRBuilder<>& IRB, llvm::CallBase* call,

@@ -40,8 +40,8 @@ struct FunctionData {
 
 class MemInstFinder {
  public:
-  // virtual void configure(MemInstFinderConfig&);
-  virtual bool runOnModule(llvm::Module&)                                                = 0;
+  virtual bool runOnModule(llvm::Module&, FunctionPredicate should_instrument) = 0;
+
   [[nodiscard]] virtual bool hasFunctionData(const llvm::Function&) const                = 0;
   [[nodiscard]] virtual const FunctionData& getFunctionData(const llvm::Function&) const = 0;
   [[nodiscard]] virtual const GlobalDataList& getModuleGlobals() const                   = 0;

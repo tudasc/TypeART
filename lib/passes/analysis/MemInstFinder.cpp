@@ -152,14 +152,14 @@ CallFilter::~CallFilter() = default;
 
 class MemInstFinderPass : public MemInstFinder {
  private:
-  MemOpVisitor mOpsCollector;
+  GlobalDataList globals;
   filter::CallFilter filter;
   llvm::DenseMap<const llvm::Function*, FunctionData> functionMap;
   const MemInstFinderConfig& config;
 
  public:
   explicit MemInstFinderPass(const MemInstFinderConfig&);
-  bool runOnModule(llvm::Module&) override;
+  bool runOnModule(llvm::Module&, FunctionPredicate should_instrument) override;
   [[nodiscard]] bool hasFunctionData(const llvm::Function&) const override;
   [[nodiscard]] const FunctionData& getFunctionData(const llvm::Function&) const override;
   const GlobalDataList& getModuleGlobals() const override;
@@ -168,16 +168,17 @@ class MemInstFinderPass : public MemInstFinder {
   ~MemInstFinderPass() override = default;
 
  private:
-  bool runOnFunction(llvm::Function&);
+  bool runOnFunction(llvm::Function&, MemOpVisitor&);
 };
 
-MemInstFinderPass::MemInstFinderPass(const MemInstFinderConfig& conf_)
-    : mOpsCollector(conf_), filter(conf_), config(conf_) {
+MemInstFinderPass::MemInstFinderPass(const MemInstFinderConfig& conf_) : filter(conf_), config(conf_) {
 }
 
-bool MemInstFinderPass::runOnModule(Module& module) {
-  mOpsCollector.collectGlobals(module);
-  auto& globals = mOpsCollector.globals;
+bool MemInstFinderPass::runOnModule(Module& module, FunctionPredicate should_instrument) {
+  globals.clear();
+  for (auto& global : module.globals()) {
+    globals.push_back(GlobalData{&global});
+  }
   NumDetectedGlobals += globals.size();
   if (config[config::ConfigStdArgs::analysis_filter_global]) {
     globals.erase(
@@ -259,17 +260,19 @@ bool MemInstFinderPass::runOnModule(Module& module) {
     NumFilteredGlobals += NumCallFilteredGlobals;
   }
 
-  return llvm::count_if(module.functions(), [&](auto& function) { return runOnFunction(function); }) > 0;
-}  // namespace typeart
+  // Keep the wrapper cache and the borrowed eligibility predicate scoped to this module.
+  MemOpVisitor visitor(config, should_instrument);
+  return llvm::count_if(module.functions(), [&](auto& function) { return runOnFunction(function, visitor); }) > 0;
+}
 
-bool MemInstFinderPass::runOnFunction(llvm::Function& function) {
+bool MemInstFinderPass::runOnFunction(llvm::Function& function, MemOpVisitor& visitor) {
   if (function.isDeclaration() || util::starts_with_any_of(function.getName(), "__typeart")) {
     return false;
   }
 
   LOG_DEBUG("Running on function: " << function.getName())
 
-  mOpsCollector.collect(function);
+  visitor.collect(function);
 
 #if LLVM_VERSION_MAJOR < 15
   const auto checkAmbigiousMalloc = [&function](const MallocData& mallocData) {
@@ -293,10 +296,10 @@ bool MemInstFinderPass::runOnFunction(llvm::Function& function) {
   };
 #endif
 
-  NumDetectedAllocs += mOpsCollector.allocas.size();
+  NumDetectedAllocs += visitor.allocas.size();
 
   if (config[config::ConfigStdArgs::analysis_filter_alloca_non_array]) {
-    auto& allocs = mOpsCollector.allocas;
+    auto& allocs = visitor.allocas;
     allocs.erase(llvm::remove_if(allocs,
                                  [&](const auto& data) {
                                    if (!data.alloca->getAllocatedType()->isArrayTy() && data.array_size == 1) {
@@ -309,8 +312,8 @@ bool MemInstFinderPass::runOnFunction(llvm::Function& function) {
   }
 
   if (config[config::ConfigStdArgs::analysis_filter_heap_alloc]) {
-    auto& allocs  = mOpsCollector.allocas;
-    auto& mallocs = mOpsCollector.mallocs;
+    auto& allocs  = visitor.allocas;
+    auto& mallocs = visitor.mallocs;
 
     const auto filterMallocAllocPairing = [&mallocs](const auto alloc) {
       // Only look for the direct users of the alloc:
@@ -345,7 +348,7 @@ bool MemInstFinderPass::runOnFunction(llvm::Function& function) {
   }
 
   if (config[config::ConfigStdArgs::analysis_filter_pointer_alloc]) {
-    auto& allocs = mOpsCollector.allocas;
+    auto& allocs = visitor.allocas;
     allocs.erase(llvm::remove_if(allocs,
                                  [&](const auto& data) {
                                    auto alloca = data.alloca;
@@ -360,7 +363,7 @@ bool MemInstFinderPass::runOnFunction(llvm::Function& function) {
 
   // if (config.filter.useCallFilter) {
   if (config[config::ConfigStdArgs::filter]) {
-    auto& allocs = mOpsCollector.allocas;
+    auto& allocs = visitor.allocas;
     allocs.erase(llvm::remove_if(allocs,
                                  [&](const auto& data) {
                                    if (filter(data.alloca)) {
@@ -373,7 +376,7 @@ bool MemInstFinderPass::runOnFunction(llvm::Function& function) {
     //    LOG_DEBUG(allocs.size() << " allocas to instrument : " << util::dump(allocs));
   }
 
-  auto& mallocs = mOpsCollector.mallocs;
+  auto& mallocs = visitor.mallocs;
   NumDetectedHeap += mallocs.size();
 
 #if LLVM_VERSION_MAJOR < 15
@@ -382,10 +385,10 @@ bool MemInstFinderPass::runOnFunction(llvm::Function& function) {
   }
 #endif
 
-  FunctionData data{mOpsCollector.mallocs, mOpsCollector.frees, mOpsCollector.allocas};
+  FunctionData data{visitor.mallocs, visitor.frees, visitor.allocas};
   functionMap[&function] = data;
 
-  mOpsCollector.clear();
+  visitor.clear();
 
   return true;
 }  // namespace typeart
@@ -459,7 +462,7 @@ const FunctionData& MemInstFinderPass::getFunctionData(const Function& function)
 }
 
 const GlobalDataList& MemInstFinderPass::getModuleGlobals() const {
-  return mOpsCollector.globals;
+  return globals;
 }
 
 std::unique_ptr<MemInstFinder> create_finder(const config::Configuration& config) {

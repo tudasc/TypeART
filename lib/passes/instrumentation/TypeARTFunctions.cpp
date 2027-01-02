@@ -17,7 +17,6 @@
 #include "instrumentation/TypeIDProvider.h"
 #include "support/ConfigurationBase.h"
 #include "support/CudaUtil.h"
-#include "support/GpuUtil.h"
 #include "support/HipUtil.h"
 #include "support/Logger.h"
 #include "support/OmpUtil.h"
@@ -108,11 +107,6 @@ IFunc ifunc_for_function(IFunc general_type, llvm::Value* value) {
     auto called_context = detail::ifunc_type_for(callbase->getCalledFunction());
     if (called_context == detail::IFuncType::cuda || called_context == detail::IFuncType::hip) {
       type = called_context;
-    } else if (callbase->getCalledFunction() != nullptr &&
-               (general_type == IFunc::heap || general_type == IFunc::heap_bytes)) {
-      if (const auto kind = gpu::void_malloc_wrapper_kind(callbase->getCalledFunction()->getName())) {
-        type = *kind == MemOpKind::HipMallocLike ? detail::IFuncType::hip : detail::IFuncType::cuda;
-      }
     }
   }
 

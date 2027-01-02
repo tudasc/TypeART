@@ -17,13 +17,10 @@
 #include "support/CudaUtil.h"
 #include "support/HipUtil.h"
 
-#include "llvm/Demangle/Demangle.h"
 #include "llvm/IR/InstrTypes.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Module.h"
 
-#include <cstdlib>
-#include <memory>
 #include <optional>
 
 namespace typeart::gpu {
@@ -40,53 +37,6 @@ inline std::optional<llvm::BitCastInst*> bitcast_for(const llvm::CallBase& cb, M
     return hip::bitcast_for(cb);
   }
   return std::nullopt;
-}
-
-inline bool is_templated_malloc_like(llvm::StringRef name, MemOpKind kind) {
-  if (kind == MemOpKind::CudaMallocLike) {
-    return cuda::is_templated_malloc_like(name);
-  }
-  if (kind == MemOpKind::HipMallocLike) {
-    return hip::is_templated_malloc_like(name);
-  }
-  return false;
-}
-
-inline bool is_templated_malloc_like(const llvm::Function& function, MemOpKind kind) {
-  if (kind == MemOpKind::CudaMallocLike) {
-    return cuda::is_templated_malloc_like(function);
-  }
-  if (kind == MemOpKind::HipMallocLike) {
-    return hip::is_templated_malloc_like(function);
-  }
-  return false;
-}
-
-inline std::optional<MemOpKind> void_malloc_wrapper_kind(llvm::StringRef symbol) {
-  if (!symbol.contains("Malloc")) {
-    return {};
-  }
-
-  llvm::ItaniumPartialDemangler demangler;
-  const auto name = symbol.str();
-  if (demangler.partialDemangle(name.c_str()) || !demangler.isFunction()) {
-    return {};
-  }
-
-  const std::unique_ptr<char, decltype(&std::free)> function_name(demangler.getFunctionName(nullptr, nullptr),
-                                                                  &std::free);
-  if (!function_name) {
-    return {};
-  }
-
-  const llvm::StringRef wrapper{function_name.get()};
-  if (wrapper == "hipHostMalloc<void>") {
-    return MemOpKind::HipMallocLike;
-  }
-  if (wrapper == "cudaMalloc<void>") {
-    return MemOpKind::CudaMallocLike;
-  }
-  return {};
 }
 
 inline bool is_gpu_function(const llvm::Function& function) {

@@ -51,18 +51,11 @@ namespace typeart::analysis {
 
 using namespace llvm;
 
-MemOpVisitor::MemOpVisitor() : MemOpVisitor(true, true) {
-}
-
-MemOpVisitor::MemOpVisitor(const config::Configuration& config)
-    : MemOpVisitor(config[config::ConfigStdArgs::stack], config[config::ConfigStdArgs::heap],
-                   config[config::ConfigStdArgs::gpu]) {
-}
-MemOpVisitor::MemOpVisitor(bool stack, bool heap) : MemOpVisitor(stack, heap, true) {
-}
-
-MemOpVisitor::MemOpVisitor(bool stack, bool heap, bool gpu)
-    : collect_allocas(stack), collect_heap(heap), collect_gpu(gpu) {
+MemOpVisitor::MemOpVisitor(const config::Configuration& config, FunctionPredicate should_instrument)
+    : gpu_handler(should_instrument),
+      collect_allocas(config[config::ConfigStdArgs::stack]),
+      collect_heap(config[config::ConfigStdArgs::heap]),
+      collect_gpu(config[config::ConfigStdArgs::gpu]) {
 }
 
 void MemOpVisitor::collect(llvm::Function& function) {
@@ -87,121 +80,22 @@ void MemOpVisitor::collect(llvm::Function& function) {
   }
 }
 
-void MemOpVisitor::collectGlobals(Module& module) {
-  for (auto& g : module.globals()) {
-    globals.emplace_back(GlobalData{&g});
-  }
-}
-
-namespace {
-
-const Value* forwarded_argument(const Value* value) {
-  const auto* load = dyn_cast<LoadInst>(value);
-  if (load == nullptr) {
-    return value;
-  }
-
-  // At O0, Clang forwards parameters through stack slots.
-  const auto* slot = dyn_cast<AllocaInst>(load->getPointerOperand());
-  if (slot == nullptr) {
-    return nullptr;
-  }
-
-  const StoreInst* argument_store = nullptr;
-  for (const auto* user : slot->users()) {
-    if (const auto* store = dyn_cast<StoreInst>(user)) {
-      if (argument_store != nullptr || !store->isSimple() || store->getPointerOperand() != slot ||
-          !store->comesBefore(load)) {
-        return nullptr;
-      }
-      argument_store = store;
-    } else if (const auto* slot_load = dyn_cast<LoadInst>(user); slot_load == nullptr || !slot_load->isSimple()) {
-      return nullptr;
-    }
-  }
-  return argument_store == nullptr ? nullptr : argument_store->getValueOperand();
-}
-
-const CallInst* forwarded_gpu_allocation(const Function& wrapper, MemOpKind kind) {
-  if (!wrapper.hasLocalLinkage() || wrapper.size() != 1 || wrapper.isVarArg()) {
-    return nullptr;
-  }
-
-  const auto* returned   = dyn_cast<ReturnInst>(wrapper.front().getTerminator());
-  const auto* allocation = returned == nullptr ? nullptr : dyn_cast_or_null<CallInst>(returned->getReturnValue());
-  const auto* callee     = allocation == nullptr ? nullptr : allocation->getCalledFunction();
-  const bool hip         = kind == MemOpKind::HipMallocLike;
-  if (callee == nullptr || callee->getName() != (hip ? "hipHostMalloc" : "cudaMalloc") ||
-      wrapper.arg_size() != (hip ? 3 : 2) || allocation->arg_size() != wrapper.arg_size() ||
-      !allocation->getType()->isIntegerTy() || !wrapper.getArg(0)->getType()->isPointerTy() ||
-      !wrapper.getArg(1)->getType()->isIntegerTy()) {
-    return nullptr;
-  }
-
-  // Make sure moving the callback across the wrapper cannot change what it observes.
-  if (!llvm::all_of(wrapper.front(), [allocation, returned](const Instruction& instruction) {
-        if (&instruction == allocation || &instruction == returned || isa<AllocaInst, DbgInfoIntrinsic>(instruction)) {
-          return true;
-        }
-        if (const auto* load = dyn_cast<LoadInst>(&instruction)) {
-          return load->isSimple() && isa<AllocaInst>(load->getPointerOperand());
-        }
-        if (const auto* store = dyn_cast<StoreInst>(&instruction)) {
-          return store->isSimple() && isa<AllocaInst>(store->getPointerOperand());
-        }
-        return false;
-      })) {
-    return nullptr;
-  }
-
-  for (const auto& argument : wrapper.args()) {
-    if (forwarded_argument(allocation->getArgOperand(argument.getArgNo())) != &argument) {
-      return nullptr;
-    }
-  }
-
-  if (!llvm::all_of(wrapper.uses(), [](const Use& use) {
-        const auto* call = dyn_cast<CallInst>(use.getUser());
-        return call != nullptr && call->isCallee(&use) && !call->isMustTailCall();
-      })) {
-    return nullptr;
-  }
-  return allocation;
-}
-
-}  // namespace
-
-const CallBase* MemOpVisitor::forwardedGpuAllocation(const Function& wrapper, MemOpKind kind) {
-  const auto [entry, inserted] = forwarded_gpu_allocations.try_emplace(&wrapper, nullptr);
-  if (inserted) {
-    entry->second = forwarded_gpu_allocation(wrapper, kind);
-  }
-  return entry->second;
-}
-
 void MemOpVisitor::visitCallBase(llvm::CallBase& cb) {
-  const auto* called_function = cb.getCalledFunction();
-  if (!collect_heap || called_function == nullptr) {
-    return;
-  }
-  if (!collect_gpu && gpu::is_gpu_function(*called_function)) {
+  const auto* callee = cb.getCalledFunction();
+  if (!collect_heap || !callee) {
     return;
   }
 
-  const auto name = called_function->getName();
-  if (const auto alloc_kind = mem_operations.allocKind(name)) {
-    if (is_kind(*alloc_kind, MemOpKind::GpuMallocLike) &&
-        gpu::void_malloc_wrapper_kind(cb.getFunction()->getName()) == alloc_kind &&
-        forwardedGpuAllocation(*cb.getFunction(), *alloc_kind) == &cb) {
-      return;
+  const auto kind = mem_operations.kind(callee->getName());
+  if (kind && is_kind(*kind, MemOpKind::AnyAlloc)) {
+    visitMallocLike(cb, *kind);
+  } else if (kind && is_kind(*kind, MemOpKind::AnyFree)) {
+    if (collect_gpu || !gpu::is_gpu_function(*callee)) {
+      visitFreeLike(cb, *kind);
     }
-    visitMallocLike(cb, *alloc_kind);
-  } else if (const auto free_kind = mem_operations.deallocKind(name)) {
-    visitFreeLike(cb, *free_kind);
-  } else if (collect_gpu && called_function->hasLocalLinkage()) {
-    if (const auto wrapper_kind = gpu::void_malloc_wrapper_kind(name);
-        wrapper_kind && forwardedGpuAllocation(*called_function, *wrapper_kind) != nullptr) {
-      visitMallocLike(cb, *wrapper_kind);
+  } else if (collect_gpu && (kind || callee->hasLocalLinkage())) {
+    if (const auto allocation = gpu_handler.allocationKind(cb, mem_operations)) {
+      visitMallocLike(cb, *allocation);
     }
   }
 }

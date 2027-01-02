@@ -1,0 +1,26 @@
+; RUN: cat %s | env TYPEART_GPU=1 %apply-typeart -S | %filecheck %s --implicit-check-not='call void @__typeart_alloc'
+; REQUIRES: dimeta
+
+; Visit the two wrappers before their caller, reversing the order Clang emits in 25_gpu_alloc_wrappers.cpp.
+; Even the first call to cudaHostAlloc must be suppressed. Only the outer caller should track the allocation.
+declare i32 @cudaHostAlloc(i8**, i64, i32)
+
+; CHECK-LABEL: define internal i32 @_ZL14cudaMallocHostPPvmj(
+define internal i32 @_ZL14cudaMallocHostPPvmj(i8** %out, i64 %bytes, i32 %flags) {
+  %status = call i32 @cudaHostAlloc(i8** %out, i64 %bytes, i32 %flags)
+  ret i32 %status
+}
+
+; CHECK-LABEL: define internal i32 @_ZL14cudaMallocHostIvEiPPT_mj(
+define internal i32 @_ZL14cudaMallocHostIvEiPPT_mj(i8** %out, i64 %bytes, i32 %flags) {
+  %status = call i32 @_ZL14cudaMallocHostPPvmj(i8** %out, i64 %bytes, i32 %flags)
+  ret i32 %status
+}
+
+; CHECK-LABEL: define i32 @allocate(
+; CHECK: call i32 @_ZL14cudaMallocHostIvEiPPT_mj(
+; CHECK: call void @__typeart_alloc_gpu({{.*}}, i32 3, i64 60)
+define i32 @allocate(i8** %out) {
+  %status = call i32 @_ZL14cudaMallocHostIvEiPPT_mj(i8** %out, i64 60, i32 0)
+  ret i32 %status
+}

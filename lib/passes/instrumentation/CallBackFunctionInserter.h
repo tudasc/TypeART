@@ -19,6 +19,7 @@ namespace typeart {
 namespace config {
 class Configuration;
 }
+struct MallocData;
 class TypeRegistry;
 class TAFunctionQuery;
 
@@ -33,7 +34,7 @@ class InstrumentationInserter {
  public:
   virtual ~InstrumentationInserter() = default;
 
-  virtual llvm::CallInst* insert_heap_instrumentation(llvm::IRBuilder<>& IRB, llvm::CallBase* heap_call,
+  virtual llvm::CallInst* insert_heap_instrumentation(llvm::IRBuilder<>& IRB, const MallocData& allocation,
                                                       InstrumentationPayload) = 0;
 
   virtual llvm::CallInst* insert_stack_instrumentation(llvm::IRBuilder<>& IRB, llvm::Instruction* alloca,

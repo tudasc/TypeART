@@ -8,18 +8,19 @@
 
 // REQUIRES: hip && !llvm-14
 
-// GPU-ON: call i32 @hipMalloc(ptr {{.*}}[[HIP_POINTER:%[_0-9a-z]+]],
+// With ThreadSanitizer the frontend may emit invokes for these calls.
+// GPU-ON: {{call|invoke}} i32 @hipMalloc(ptr {{.*}}[[HIP_POINTER:%[_0-9a-z]+]],
 // GPU-ON: call void @__typeart_alloc_gpu(
-// GPU-ON: call i32 @hipFree(ptr {{.*}}[[HIP_PTR:%[_0-9a-z]+]])
+// GPU-ON: {{call|invoke}} i32 @hipFree(ptr {{.*}}[[HIP_PTR:%[_0-9a-z]+]])
 // GPU-ON: call void @__typeart_free_gpu(
 
-// GPU-OFF: call i32 @hipMalloc(ptr {{.*}}[[HIP_POINTER:%[_0-9a-z]+]],
-// GPU-OFF: call i32 @hipFree(ptr {{.*}}[[HIP_PTR:%[_0-9a-z]+]])
+// GPU-OFF: {{call|invoke}} i32 @hipMalloc(ptr {{.*}}[[HIP_POINTER:%[_0-9a-z]+]],
+// GPU-OFF: {{call|invoke}} i32 @hipFree(ptr {{.*}}[[HIP_PTR:%[_0-9a-z]+]])
 // GPU-OFF-NOT: __typeart_alloc_gpu(
 // GPU-OFF-NOT: __typeart_free_gpu(
 
-// WRAPPER-OFF: call i32 @hipMalloc(ptr {{.*}}[[HIP_POINTER:%[_0-9a-z]+]],
-// WRAPPER-OFF: call i32 @hipFree(ptr {{.*}}[[HIP_PTR:%[_0-9a-z]+]])
+// WRAPPER-OFF: {{call|invoke}} i32 @hipMalloc(ptr {{.*}}[[HIP_POINTER:%[_0-9a-z]+]],
+// WRAPPER-OFF: {{call|invoke}} i32 @hipFree(ptr {{.*}}[[HIP_PTR:%[_0-9a-z]+]])
 // WRAPPER-OFF-NOT: __typeart_alloc_gpu(
 // WRAPPER-OFF-NOT: __typeart_free_gpu(
 

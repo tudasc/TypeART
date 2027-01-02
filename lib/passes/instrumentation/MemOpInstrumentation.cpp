@@ -22,6 +22,7 @@
 #include "instrumentation/CallBackFunctionInserter.h"
 #include "instrumentation/TypeIDProvider.h"
 #include "support/ConfigurationBase.h"
+#include "support/GpuUtil.h"
 #include "support/Logger.h"
 #include "support/OmpUtil.h"
 #include "support/Util.h"
@@ -55,6 +56,21 @@ class Value;
 using namespace llvm;
 
 namespace typeart {
+
+namespace {
+
+void insert_on_gpu_success(IRBuilder<>& builder, Instruction* status) {
+  // With a shared normal destination the invoke status is only available on the invoking edge.
+  if (auto* invoke = dyn_cast<InvokeInst>(status); invoke && !invoke->getNormalDest()->getSinglePredecessor()) {
+    auto* normal = SplitEdge(invoke->getParent(), invoke->getNormalDest());
+    builder.SetInsertPoint(normal->getTerminator());
+  }
+  auto* is_success = builder.CreateICmpEQ(status, ConstantInt::get(status->getType(), 0));
+  auto* then_term  = SplitBlockAndInsertIfThen(is_success, &*builder.GetInsertPoint(), false);
+  builder.SetInsertPoint(then_term);
+}
+
+}  // namespace
 
 MemOpInstrumentation::MemOpInstrumentation(const config::Configuration& typeart_conf, TAFunctionQuery* fquery,
                                            InstrumentationHelper& instr,
@@ -168,9 +184,7 @@ InstrCount MemOpInstrumentation::instrumentHeap(const HeapArgList& heap) {
       case MemOpKind::CudaMallocLike:
         [[fallthrough]];
       case MemOpKind::HipMallocLike: {
-        auto* is_success = IRB.CreateICmpEQ(malloc_call, llvm::ConstantInt::get(malloc_call->getType(), 0));
-        auto* then_term  = llvm::SplitBlockAndInsertIfThen(is_success, insertBefore, false);
-        IRB.SetInsertPoint(then_term);
+        insert_on_gpu_success(IRB, malloc_call);
 
         auto* runtime_ptr_type = instrumentation_helper->getTypeFor(IType::ptr);
 #if LLVM_VERSION_MAJOR >= 15
@@ -191,7 +205,7 @@ InstrCount MemOpInstrumentation::instrumentHeap(const HeapArgList& heap) {
     }
 
     function_instrumenter_->insert_heap_instrumentation(
-        IRB, malloc.call, {pointer_value, element_count, typeid_value, use_bytes_callback});
+        IRB, malloc, {pointer_value, element_count, typeid_value, use_bytes_callback});
 
     // const auto callback_id = ifunc_for_function(IFunc::heap, malloc.call);
     // auto type_id_param     = function_instrumenter->getOrRegister(typeid_value);
@@ -206,13 +220,15 @@ InstrCount MemOpInstrumentation::instrumentHeap(const HeapArgList& heap) {
 InstrCount MemOpInstrumentation::instrumentFree(const FreeArgList& frees) {
   InstrCount counter{0};
   for (const auto& [fdata, args] : frees) {
-    auto free_call       = fdata.call;
-    const bool is_invoke = fdata.is_invoke;
+    auto* free_call                = fdata.call;
+    const auto* callee             = free_call->getCalledFunction();
+    const bool has_gpu_free_status = fdata.kind == MemOpKind::FreeLike && free_call->getType()->isIntegerTy() &&
+                                     callee && gpu::is_gpu_function(*callee);
 
     Instruction* insertBefore = free_call->getNextNode();
-    if (is_invoke) {
-      auto* inv    = dyn_cast<InvokeInst>(free_call);
-      insertBefore = &(*inv->getNormalDest()->getFirstInsertionPt());
+    if (fdata.is_invoke) {
+      auto* inv    = cast<InvokeInst>(free_call);
+      insertBefore = &*inv->getNormalDest()->getFirstInsertionPt();
     }
 
     Value* free_arg{nullptr};
@@ -228,6 +244,10 @@ InstrCount MemOpInstrumentation::instrumentFree(const FreeArgList& frees) {
     }
 
     IRBuilder<> IRB(insertBefore);
+    if (has_gpu_free_status) {
+      // A failure such as hipHostFree(device_ptr) should leave the allocation tracked.
+      insert_on_gpu_success(IRB, free_call);
+    }
 
     function_instrumenter_->insert_free_instrumentation(IRB, fdata.call, free_arg);
 

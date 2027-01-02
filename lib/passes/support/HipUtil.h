@@ -13,7 +13,6 @@
 #ifndef TYPEART_HIPUTIL_H
 #define TYPEART_HIPUTIL_H
 
-#include "analysis/MemOpData.h"
 #include "support/Util.h"
 
 #include "llvm/Config/llvm-config.h"
@@ -26,9 +25,7 @@
 #include "llvm/ADT/Triple.h"
 #endif
 
-#include <algorithm>
 #include <optional>
-#include <string>
 
 namespace typeart::hip {
 
@@ -53,21 +50,6 @@ inline bool is_device_module(const llvm::Module& module) {
 inline bool is_hip_function(const llvm::Function& function) {
   const auto function_name = util::try_demangle(function);
   return util::starts_with_any_of(function_name, "hip");
-}
-
-inline bool is_templated_malloc_like(llvm::StringRef name) {
-  const auto templ_start_pos = name.find_first_of('<');
-  if (templ_start_pos == llvm::StringRef::npos) {
-    return false;
-  }
-  auto extracted_fn = name.substr(0, templ_start_pos);
-  MemOps ops;
-  return ops.allocKind(extracted_fn) == MemOpKind::HipMallocLike;
-}
-
-inline bool is_templated_malloc_like(const llvm::Function& function) {
-  const std::string name = util::try_demangle(function);
-  return is_templated_malloc_like(name);
 }
 
 }  // namespace typeart::hip

@@ -28,8 +28,15 @@ static inline int cudaMalloc(T** pointer, std::size_t size) {
 // CHECK-LABEL: define {{.*}}@alloc_with_hip(
 // CHECK: call {{.*}}i32 @{{.*}}hipHostMallocIvE
 // CHECK: call void @__typeart_alloc_gpu({{.*}}, i32 24, i64 16)
-// CHECK: call {{.*}}i32 @hipHostFree(
-// CHECK-NEXT: call void @__typeart_free_gpu(
+// CHECK: [[RET:%[0-9a-z_.]+]] = call {{.*}}i32 @hipHostFree({{(ptr|i8\*)}} {{.*}}[[PTR:%[0-9a-z_.]+]])
+// CHECK-NEXT: [[SUCCESS:%[0-9a-z_.]+]] = icmp eq i32 [[RET]], 0
+// CHECK-NEXT: br i1 [[SUCCESS]], label %[[THEN:[0-9a-z_.]+]], label %[[CONT:[0-9a-z_.]+]]
+// CHECK: {{^}}[[THEN]]:
+// CHECK-NEXT: call void @__typeart_free_gpu({{(ptr|i8\*)}} [[PTR]])
+// CHECK-NEXT: br label %[[CONT]]
+// CHECK: {{^}}[[CONT]]:
+// CHECK-NOT: call void @__typeart_free_gpu(
+// CHECK: ret void
 // CHECK-LABEL: define internal {{.*}}hipHostMallocIvE
 // CHECK: call {{.*}}i32 @hipHostMalloc(
 // CHECK-NOT: @__typeart_alloc_gpu(
