@@ -1,15 +1,3 @@
-// TypeART library
-//
-// Copyright (c) 2017-2026 TypeART Authors
-// Distributed under the BSD 3-Clause license.
-// (See accompanying file LICENSE.txt or copy at
-// https://opensource.org/licenses/BSD-3-Clause)
-//
-// Project home: https://github.com/tudasc/TypeART
-//
-// SPDX-License-Identifier: BSD-3-Clause
-//
-
 // clang-format off
 // RUN: %cpp-to-llvm %s | env TYPEART_GPU=1 %apply-typeart -S 2>&1 | \
 // RUN:   %filecheck %s --implicit-check-not='call void @__typeart_alloc'
