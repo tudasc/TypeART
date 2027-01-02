@@ -50,10 +50,9 @@ class GpuMemOpHandler {
   [[nodiscard]] std::optional<MemOpKind> allocationKind(const llvm::CallBase& call, const MemOps& operations);
 
  private:
-  [[nodiscard]] std::optional<const llvm::Function*> forwardedAllocator(const llvm::Function& wrapper,
-                                                                        const MemOps& operations);
+  [[nodiscard]] const llvm::Function* forwardedAllocator(const llvm::Function& wrapper, const MemOps& operations);
 
-  llvm::DenseMap<const llvm::Function*, std::optional<const llvm::Function*>> wrappers;
+  llvm::DenseMap<const llvm::Function*, const llvm::Function*> wrappers;
 };
 
 }  // namespace typeart::analysis

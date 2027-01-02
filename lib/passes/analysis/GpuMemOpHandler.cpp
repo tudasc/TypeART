@@ -23,6 +23,7 @@
 #include <cstdlib>
 #include <memory>
 #include <string>
+#include <utility>
 
 namespace typeart::analysis {
 
@@ -34,6 +35,11 @@ bool is_lifetime_intrinsic(const Value* value) {
   const auto* intr = dyn_cast<IntrinsicInst>(value);
   return intr &&
          (intr->getIntrinsicID() == Intrinsic::lifetime_start || intr->getIntrinsicID() == Intrinsic::lifetime_end);
+}
+
+bool is_gpu_alloc(const MemOps& operations, StringRef name) {
+  const auto kind = operations.allocKind(name);
+  return kind && is_kind(*kind, MemOpKind::GpuMallocLike);
 }
 
 std::optional<std::string> demangle_function_name(StringRef symbol) {
@@ -50,24 +56,24 @@ std::optional<std::string> demangle_function_name(StringRef symbol) {
   return std::string(function_name.get());
 }
 
-bool is_alias_wrapper(StringRef wrapper) {
-  return wrapper == "cudaMallocHost" || wrapper == "hipMallocAsync" || wrapper == "cudaMallocAsync" ||
-         wrapper == "cudaMallocAsync_ptsz";
-}
-
-bool matches_allocator_name(StringRef base, bool void_template, StringRef allocator) {
-  if (base == allocator) {
-    return void_template;
+// Pool and pinned-host overloads have a different name from their underlying C entry point.
+// E.g., hipMallocAsync((void**)&p, bytes, pool, stream) forwards to hipMallocFromPoolAsync.
+StringRef aliased_allocator(StringRef wrapper) {
+  static constexpr std::pair<const char*, const char*> kAliases[] = {
+      {"cudaMallocHost", "cudaHostAlloc"},
+      {"hipMallocAsync", "hipMallocFromPoolAsync"},
+      {"cudaMallocAsync", "cudaMallocFromPoolAsync"},
+      {"cudaMallocAsync_ptsz", "cudaMallocFromPoolAsync_ptsz"},
+  };
+  for (const auto& [alias, allocator] : kAliases) {
+    if (wrapper == alias) {
+      return allocator;
+    }
   }
-  // Pool and pinned-host overloads have a different name from their underlying C entry point.
-  // E.g., hipMallocAsync((void**)&p, bytes, pool, stream) forwards to hipMallocFromPoolAsync.
-  return (allocator == "cudaHostAlloc" && base == "cudaMallocHost") ||
-         (allocator == "hipMallocFromPoolAsync" && base == "hipMallocAsync") ||
-         (allocator == "cudaMallocFromPoolAsync" && base == "cudaMallocAsync") ||
-         (allocator == "cudaMallocFromPoolAsync_ptsz" && base == "cudaMallocAsync_ptsz");
+  return {};
 }
 
-std::optional<const Value*> forwarded_argument(const Value* value) {
+const Value* forwarded_argument(const Value* value) {
   // CUDA writes (void**)(void*)ptr, which can leave pointer bitcasts with typed LLVM pointers (LLVM 14).
   while (const auto* cast = dyn_cast<BitCastInst>(value)) {
     value = cast->getOperand(0);
@@ -80,34 +86,34 @@ std::optional<const Value*> forwarded_argument(const Value* value) {
   // In unoptimized IR, Clang forwards parameters through stack allocas.
   const auto* slot = dyn_cast<AllocaInst>(load->getPointerOperand());
   if (!slot) {
-    return std::nullopt;
+    return nullptr;
   }
 
   const StoreInst* arg_store = nullptr;
   for (const auto* user : slot->users()) {
     if (const auto* store = dyn_cast<StoreInst>(user); store && store->getPointerOperand() == slot) {
       if (arg_store) {
-        return std::nullopt;
+        return nullptr;
       }
       arg_store = store;
     } else if (!isa<LoadInst>(user) && !is_lifetime_intrinsic(user)) {
-      return std::nullopt;
+      return nullptr;
     }
   }
-  return arg_store ? std::optional<const Value*>{arg_store->getValueOperand()} : std::nullopt;
+  return arg_store ? arg_store->getValueOperand() : nullptr;
 }
 
-std::optional<const Function*> forwarded_callee(const Function& wrapper) {
+const Function* forwarded_callee(const Function& wrapper) {
   if (wrapper.size() != 1 || wrapper.use_empty() || wrapper.arg_size() < 2 ||
       !wrapper.getArg(0)->getType()->isPointerTy() || !wrapper.getArg(1)->getType()->isIntegerTy()) {
-    return std::nullopt;
+    return nullptr;
   }
 
   const auto* returned   = dyn_cast<ReturnInst>(wrapper.front().getTerminator());
   const auto* allocation = returned ? dyn_cast_or_null<CallInst>(returned->getReturnValue()) : nullptr;
   const auto* callee     = allocation ? allocation->getCalledFunction() : nullptr;
   if (!callee || allocation->arg_size() != wrapper.arg_size() || !allocation->getType()->isIntegerTy()) {
-    return std::nullopt;
+    return nullptr;
   }
 
   // Ensure moving instrumentation to the call site cannot skip side effects in the wrapper.
@@ -125,12 +131,12 @@ std::optional<const Function*> forwarded_callee(const Function& wrapper) {
     return false;
   });
   if (!pure_forwarder) {
-    return std::nullopt;
+    return nullptr;
   }
 
   for (const auto& argument : wrapper.args()) {
     if (forwarded_argument(allocation->getArgOperand(argument.getArgNo())) != &argument) {
-      return std::nullopt;
+      return nullptr;
     }
   }
 
@@ -145,52 +151,52 @@ std::optional<const Function*> forwarded_callee(const Function& wrapper) {
     }
     return true;
   });
-  if (!all_direct_calls) {
-    return std::nullopt;
-  }
-  return callee;
+  return all_direct_calls ? callee : nullptr;
 }
 
 }  // namespace
 
-std::optional<const Function*> GpuMemOpHandler::forwardedAllocator(const Function& wrapper, const MemOps& operations) {
+const Function* GpuMemOpHandler::forwardedAllocator(const Function& wrapper, const MemOps& operations) {
   const auto name = wrapper.getName();
   if (!wrapper.hasLocalLinkage() || (!name.contains("hip") && !name.contains("cuda"))) {
-    return std::nullopt;
+    return nullptr;
   }
 
-  // Cache failures too. An empty entry during recursion also breaks cycles.
-  const auto [it, inserted] = wrappers.try_emplace(&wrapper, std::nullopt);
+  // Cache failures too; storing nullptr before resolving also breaks cycles.
+  const auto [it, inserted] = wrappers.try_emplace(&wrapper, nullptr);
   if (!inserted) {
     return it->second;
   }
 
   const auto demangled = demangle_function_name(name);
   if (!demangled) {
-    return std::nullopt;
+    return nullptr;
   }
-  StringRef base           = *demangled;
-  const bool void_template = base.consume_back("<void>");
-  const auto base_kind     = void_template ? operations.allocKind(base) : std::nullopt;
-  const bool candidate     = is_alias_wrapper(base) || (base_kind && is_kind(*base_kind, MemOpKind::GpuMallocLike));
-  if (!candidate) {
-    return std::nullopt;
+  StringRef base               = *demangled;
+  const bool void_template     = base.consume_back("<void>");
+  const StringRef alias        = aliased_allocator(base);
+  const bool is_void_gpu_alloc = void_template && is_gpu_alloc(operations, base);
+  if (alias.empty() && !is_void_gpu_alloc) {
+    return nullptr;
   }
 
-  const auto callee = forwarded_callee(wrapper);
+  const Function* callee = forwarded_callee(wrapper);
   if (!callee) {
-    return std::nullopt;
+    return nullptr;
   }
 
-  // cudaMallocHost<void> calls the three-argument cudaMallocHost overload, which calls cudaHostAlloc.
-  const auto kind = operations.allocKind((*callee)->getName());
-  const auto allocator =
-      kind && is_kind(*kind, MemOpKind::GpuMallocLike) ? callee : forwardedAllocator(**callee, operations);
-  if (!allocator || !matches_allocator_name(base, void_template, (*allocator)->getName())) {
-    return std::nullopt;
+  // cudaMallocHost<void> forwards through the three-argument cudaMallocHost overload to cudaHostAlloc.
+  const Function* allocator =
+      is_gpu_alloc(operations, callee->getName()) ? callee : forwardedAllocator(*callee, operations);
+  if (!allocator) {
+    return nullptr;
+  }
+  const StringRef target = allocator->getName();
+  if (target != alias && !(is_void_gpu_alloc && target == base)) {
+    return nullptr;
   }
 
-  // The recursive lookup may have grown the map and invalidated the original iterator.
+  // The nested lookup may have grown the map and invalidated the original iterator.
   wrappers[&wrapper] = allocator;
   return allocator;
 }
@@ -202,7 +208,9 @@ std::optional<MemOpKind> GpuMemOpHandler::allocationKind(const CallBase& call, c
   }
 
   // At site B in the class example, follow hipHostMalloc<void> to the underlying C allocator.
-  callee = forwardedAllocator(*callee, operations).value_or(callee);
+  if (const Function* forwarded = forwardedAllocator(*callee, operations)) {
+    callee = forwarded;
+  }
 
   // Classify direct and wrapped calls using the same GPU allocator registry.
   const auto kind = operations.allocKind(callee->getName());
@@ -211,7 +219,7 @@ std::optional<MemOpKind> GpuMemOpHandler::allocationKind(const CallBase& call, c
   }
 
   // Suppress site A when the enclosing wrapper's callers will already track the allocation.
-  if (forwardedAllocator(*call.getFunction(), operations)) {
+  if (forwardedAllocator(*call.getFunction(), operations) != nullptr) {
     return {};
   }
 
